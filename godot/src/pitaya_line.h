@@ -41,6 +41,9 @@ typedef enum {
 	// The end of the line, one time: reason, error, description. A PITAYA_LINE_NO_ANSWER for each open request comes directly after it, and
 	// directly before it when the caller closed the line.
 	PITAYA_LINE_CLOSED,
+	// A notify did not go out, or not in time: route, and error has the name of the code. At the end of the line it comes after PITAYA_LINE_CLOSED,
+	// perhaps some time later, and before it when the caller closed the line.
+	PITAYA_LINE_NOT_SENT,
 } pitaya_line_event_kind;
 
 typedef enum {
@@ -76,6 +79,12 @@ pitaya_line *pitaya_line_open(const pitaya_line_options *options, const char **e
 // PITAYA_LINE_CONNECTED the request waits, and its timeout begins there. timeout: seconds, 0 for no limit. libpitaya looks only each 2 seconds.
 void pitaya_line_request(pitaya_line *line, uint32_t id, const char *route, const uint8_t *body, size_t body_size, int timeout);
 
+// Sends a message that gets no answer. Requests and notifies go out in the order of their calls. There is an event only when libpitaya knows that
+// it did not send the message: one PITAYA_LINE_NOT_SENT. No event is no proof that the server got it, because what is on its way at the end of the
+// line is lost. Before PITAYA_LINE_CONNECTED the notify waits, and its timeout begins there. timeout: seconds, 0 for no limit. It counts while the
+// server does not read and the message waits for the socket. libpitaya looks only each 2 seconds, and with TLS the message can arrive after it.
+void pitaya_line_notify(pitaya_line *line, const char *route, const uint8_t *body, size_t body_size, int timeout);
+
 // Takes the next event. False: there is none now.
 bool pitaya_line_poll(pitaya_line *line, pitaya_line_event *event);
 
@@ -86,7 +95,7 @@ void pitaya_line_close(pitaya_line *line);
 void pitaya_line_free(pitaya_line *line);
 
 // Before the library goes away: ends each line, and waits at most this time for their threads. A line that nobody freed gives only
-// PITAYA_LINE_NO_ANSWER from now on. False: a thread still works.
+// PITAYA_LINE_NO_ANSWER and PITAYA_LINE_NOT_SENT from now on. False: a thread still works.
 bool pitaya_line_shutdown(int milliseconds);
 
 #ifdef __cplusplus

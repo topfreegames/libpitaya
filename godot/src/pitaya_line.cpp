@@ -31,8 +31,9 @@ struct Event {
 	std::string description;
 };
 
-// A request that waits for the end of the handshake.
+// A request or a notify that waits for the end of the handshake.
 struct Waiting {
+	// 0: a notify. The numbers of the requests begin at 1.
 	uint64_t number = 0;
 	std::string route;
 	std::string body;
@@ -49,7 +50,7 @@ struct Line {
 	// The id of each request with no event, by the number of the request.
 	std::map<uint64_t, uint32_t> open;
 	uint64_t last_number = 0;
-	// Only until the server accepted the handshake. libpitaya can keep such requests itself, but it refuses one that comes before its thread
+	// Only until the server accepted the handshake. libpitaya can keep such messages itself, but it refuses one that comes before its thread
 	// begins to connect.
 	std::deque<Waiting> waiting;
 	bool is_connected = false;
@@ -106,6 +107,14 @@ Event no_answer(uint32_t id, int code) {
 	return event;
 }
 
+Event not_sent(const std::string &route, int code) {
+	Event event;
+	event.kind = PITAYA_LINE_NOT_SENT;
+	event.route = route;
+	event.error = pc_client_rc_str(code);
+	return event;
+}
+
 // The end of a request. Nothing, if it has its event already.
 void end_request(Line &line, uint64_t number, Event &&event) {
 	std::lock_guard<std::mutex> lock(line.mutex);
@@ -137,6 +146,13 @@ void on_request_error(const pc_request_t *of, const pc_error_t *error) {
 	end_request(*request->line, request->number, std::move(event));
 }
 
+// libpitaya calls it only for a notify that it took and could not send, and never for one that went out.
+void on_notify_error(const pc_notify_t *of, const pc_error_t *error) {
+	Line &line = *static_cast<Line *>(pc_notify_ex_data(of));
+	std::lock_guard<std::mutex> lock(line.mutex);
+	line.events.push_back(not_sent(pc_notify_route(of), error->code));
+}
+
 void on_push(pc_client_t *client, const char *route, const pc_buf_t *body) {
 	Line &line = *static_cast<Line *>(pc_client_ex_data(client));
 	Event event;
@@ -162,7 +178,17 @@ void send(Line &line, uint64_t number, const char *route, const uint8_t *body, s
 	}
 }
 
-// The server accepted the handshake. A request that comes while this works waits too: the requests keep their order.
+// Without the lock of the line. A notify has no memory of its own: no callback would free it after a good one.
+void send_notify(Line &line, const char *route, const uint8_t *body, size_t body_size, int timeout) {
+	const int code = pc_binary_notify_with_timeout(line.client, route, const_cast<uint8_t *>(body), int64_t(body_size), &line,
+			timeout > 0 ? timeout : PC_WITHOUT_TIMEOUT, on_notify_error);
+	if (code != PC_RC_OK) {
+		std::lock_guard<std::mutex> lock(line.mutex);
+		line.events.push_back(not_sent(route, code));
+	}
+}
+
+// The server accepted the handshake. A message that comes while this works waits too: the messages keep their order.
 void connect(Line &line) {
 	std::unique_lock<std::mutex> lock(line.mutex);
 	line.events.emplace_back();
@@ -171,13 +197,19 @@ void connect(Line &line) {
 		const Waiting next = std::move(line.waiting.front());
 		line.waiting.pop_front();
 		lock.unlock();
-		send(line, next.number, next.route.c_str(), reinterpret_cast<const uint8_t *>(next.body.data()), next.body.size(), next.timeout);
+		const uint8_t *body = reinterpret_cast<const uint8_t *>(next.body.data());
+		if (next.number == 0) {
+			send_notify(line, next.route.c_str(), body, next.body.size(), next.timeout);
+		} else {
+			send(line, next.number, next.route.c_str(), body, next.body.size(), next.timeout);
+		}
 		lock.lock();
 	}
 	line.is_connected = true;
 }
 
-// The line gives each open request its event itself. libpitaya does not do so for one that it took while it ended.
+// The line gives each open request its event itself. libpitaya does not do so for one that it took while it ended. Of the notifies, the line knows
+// only those that still wait for the handshake: libpitaya tells of those that it has.
 void end(Line &line, pitaya_line_reason reason, const char *error, const char *description) {
 	std::lock_guard<std::mutex> lock(line.mutex);
 	// libpitaya can give more than one event for one end, for example when the caller closes a line that is connecting.
@@ -195,6 +227,11 @@ void end(Line &line, pitaya_line_reason reason, const char *error, const char *d
 	}
 	for (const auto &request : line.open) {
 		line.events.push_back(no_answer(request.second, PC_RC_RESET));
+	}
+	for (const Waiting &next : line.waiting) {
+		if (next.number == 0) {
+			line.events.push_back(not_sent(next.route, PC_RC_RESET));
+		}
 	}
 	if (reason == PITAYA_LINE_ENDED) {
 		line.events.push_back(event);
@@ -341,6 +378,22 @@ void pitaya_line_request(pitaya_line *of, uint32_t id, const char *route, const 
 		}
 	}
 	send(line, number, route, body, body_size, timeout);
+}
+
+void pitaya_line_notify(pitaya_line *of, const char *route, const uint8_t *body, size_t body_size, int timeout) {
+	Line &line = *of->line;
+	{
+		std::lock_guard<std::mutex> lock(line.mutex);
+		if (line.is_closed || line.is_cleaning) {
+			line.events.push_back(not_sent(route, PC_RC_INVALID_STATE));
+			return;
+		}
+		if (!line.is_connected) {
+			line.waiting.push_back({ 0, route, std::string(reinterpret_cast<const char *>(body), body_size), timeout });
+			return;
+		}
+	}
+	send_notify(line, route, body, body_size, timeout);
 }
 
 bool pitaya_line_poll(pitaya_line *of, pitaya_line_event *event) {

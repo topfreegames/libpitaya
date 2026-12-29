@@ -8,6 +8,26 @@
 
 using namespace godot;
 
+namespace {
+
+Dictionary no_answer(uint32_t p_id, const char *p_code) {
+	Dictionary event;
+	event["kind"] = "no_answer";
+	event["id"] = p_id;
+	event["code"] = p_code;
+	return event;
+}
+
+Dictionary not_sent(const String &p_route, const char *p_code) {
+	Dictionary event;
+	event["kind"] = "not_sent";
+	event["route"] = p_route;
+	event["code"] = p_code;
+	return event;
+}
+
+} // namespace
+
 PitayaClient::~PitayaClient() {
 	if (line != nullptr) {
 		pitaya_line_free(line);
@@ -57,24 +77,25 @@ String PitayaClient::open(const Dictionary &p_options) {
 
 void PitayaClient::request(uint32_t p_id, const String &p_route, const PackedByteArray &p_body, int32_t p_timeout) {
 	if (line == nullptr) {
-		refused.push_back(p_id);
+		refused.push_back(no_answer(p_id, "PC_RC_INVALID_STATE"));
 		return;
 	}
 	pitaya_line_request(line, p_id, p_route.utf8().get_data(), p_body.ptr(), size_t(p_body.size()), p_timeout);
 }
 
-TypedArray<Dictionary> PitayaClient::poll() {
-	static const char *const kinds[] = { "connected", "answer", "refused", "no_answer", "push", "closed" };
-	static const char *const reasons[] = { "failed", "lost", "kicked", "closed" };
-	TypedArray<Dictionary> events;
-	for (int64_t id : refused) {
-		Dictionary event;
-		event["kind"] = "no_answer";
-		event["id"] = id;
-		event["code"] = "PC_RC_INVALID_STATE";
-		events.push_back(event);
+void PitayaClient::notify(const String &p_route, const PackedByteArray &p_body, int32_t p_timeout) {
+	if (line == nullptr) {
+		refused.push_back(not_sent(p_route, "PC_RC_INVALID_STATE"));
+		return;
 	}
-	refused.clear();
+	pitaya_line_notify(line, p_route.utf8().get_data(), p_body.ptr(), size_t(p_body.size()), p_timeout);
+}
+
+TypedArray<Dictionary> PitayaClient::poll() {
+	static const char *const kinds[] = { "connected", "answer", "refused", "no_answer", "push", "closed", "not_sent" };
+	static const char *const reasons[] = { "failed", "lost", "kicked", "closed" };
+	TypedArray<Dictionary> events = refused;
+	refused = TypedArray<Dictionary>();
 	pitaya_line_event from;
 	while (line != nullptr && pitaya_line_poll(line, &from)) {
 		Dictionary event;
@@ -98,13 +119,15 @@ TypedArray<Dictionary> PitayaClient::poll() {
 				break;
 			}
 			case PITAYA_LINE_NO_ANSWER:
-				event["id"] = from.id;
-				event["code"] = from.error;
+				event = no_answer(from.id, from.error);
 				break;
 			case PITAYA_LINE_CLOSED:
 				event["reason"] = reasons[from.reason];
 				event["error"] = String::utf8(from.error);
 				event["description"] = String::utf8(from.description);
+				break;
+			case PITAYA_LINE_NOT_SENT:
+				event = not_sent(String::utf8(from.route), from.error);
 				break;
 		}
 		events.push_back(event);
@@ -122,6 +145,7 @@ void PitayaClient::_bind_methods() {
 	ClassDB::bind_static_method("PitayaClient", D_METHOD("set_app", "platform", "version", "build_number"), &PitayaClient::set_app);
 	ClassDB::bind_method(D_METHOD("open", "options"), &PitayaClient::open);
 	ClassDB::bind_method(D_METHOD("request", "id", "route", "body", "timeout"), &PitayaClient::request, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("notify", "route", "body", "timeout"), &PitayaClient::notify, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("poll"), &PitayaClient::poll);
 	ClassDB::bind_method(D_METHOD("close"), &PitayaClient::close);
 }

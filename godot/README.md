@@ -11,10 +11,17 @@ var error := client.open({"host": "game.example.com", "port": 443, "roots_file":
 # One time in each frame.
 for event in client.poll():
 	match event["kind"]:
-		"connected": client.request(1, "room.join", '{"name": "Zoe"}'.to_utf8_buffer())
+		"connected":
+			client.request(1, "room.join", '{"name": "Zoe"}'.to_utf8_buffer())
+			client.notify("room.ready", "{}".to_utf8_buffer())
 		"answer": print((event["body"] as PackedByteArray).get_string_from_utf8())
+		"not_sent": print(event["route"], event["code"])
 		"closed": print(event["reason"], event["error"])
 ```
+
+`request()` gets exactly one event with its id. `notify()` sends a message with no answer: a good one gives no event, and one that did not go out, or
+not in time, gives `not_sent`. No `not_sent` is no proof that the server got the message: what is on its way at the end of the connection is lost. Both
+go out in the order of their calls, and before `connected` they wait.
 
 `src/pitaya_client.h` describes each option and each event. After `closed`, a new try is a new object: the game decides when.
 With TLS, the certificate of the server has to come from an issuer in `roots_file`. libpitaya does not compare the name in it with the host, thus use a

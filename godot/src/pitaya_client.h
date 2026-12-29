@@ -31,11 +31,18 @@ public:
 	// before "connected" waits. p_timeout: seconds, 0 for no limit.
 	void request(uint32_t p_id, const godot::String &p_route, const godot::PackedByteArray &p_body, int32_t p_timeout);
 
+	// Sends a message that gets no answer. Requests and notifies go out in the order of their calls, and a notify before "connected" waits. poll()
+	// gives nothing for one that went out, and one "not_sent" for one that libpitaya could not send. No "not_sent" is no proof that the server got
+	// it: what is on its way at the end of the connection is lost. p_timeout: seconds, 0 for no limit. It counts while the server does not read.
+	void notify(const godot::String &p_route, const godot::PackedByteArray &p_body, int32_t p_timeout);
+
 	// Gives all events since the last call, in their order. The key "kind" has one of these texts:
 	// - "connected".
 	// - "answer", and "refused" for an answer with an error of the server: id, route, body.
 	// - "no_answer": id, code (for example "PC_RC_TIMEOUT").
 	// - "push": route, body.
+	// - "not_sent", for a notify that did not go out, or not in time: route, code. At the end it comes after "closed", perhaps only in a later call,
+	//   and before it after close().
 	// - "closed", one time: reason is "failed" (it was never connected), "lost", "kicked" or "closed" (after close()). error and description
 	//   are the texts of libpitaya.
 	godot::TypedArray<godot::Dictionary> poll();
@@ -48,8 +55,8 @@ protected:
 
 private:
 	pitaya_line *line = nullptr;
-	// The requests before open(), which nobody can ask.
-	godot::PackedInt64Array refused;
+	// The events of the requests and the notifies before open(), which nobody can send.
+	godot::TypedArray<godot::Dictionary> refused;
 };
 
 #endif
