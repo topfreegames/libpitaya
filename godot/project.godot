@@ -1,0 +1,7 @@
+; Only for the tests of the addon: godot --headless --path godot --script test/test_pitaya_client.gd
+config_version=5
+
+[application]
+
+config/name="libpitaya"
+config/features=PackedStringArray("4.5")

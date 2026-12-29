@@ -1,0 +1,12 @@
+# Build outputs: tools/build.sh makes them.
+/build/
+/.godot/
+*.uid
+/addons/pitaya/bin/
+*.o
+*.os
+*.obj
+.sconsign*.dblite
+__pycache__/
+# tools/godot_cpp.sh puts godot-cpp here at the pinned commit.
+/godot-cpp/
