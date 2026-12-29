@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 (https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- Linux and Android: OpenSSL 3.5.10 instead of 1.1.1q, built with `make build-openssl-linux` and `make build-openssl-android`
+
 ### Fixed
 - Malformed messages from the server no longer end the app: a broken compressed body, a push with an unknown route code, and a push whose route is longer than the message
 

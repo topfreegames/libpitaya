@@ -13,6 +13,12 @@ import multiprocessing
 
 from pathlib import Path
 
+# Linux and Android only need the two static libraries and their headers. These options need OpenSSL 3.2 or newer.
+STATIC_ONLY = 'no-shared no-module no-legacy no-apps no-docs no-tests --libdir=lib'
+
+# The lowest Android version that libpitaya supports, as in the Makefile. Without it, OpenSSL takes the newest one of the NDK.
+ANDROID_API = 23
+
 def call_shell(cmd):
     sp.call(cmd, shell=True)
 
@@ -87,7 +93,7 @@ def set_envs(ndk_dir):
     os.environ['CXXFLAGS'] = '-fPIC -ffunction-sections -funwind-tables -fstack-protector -fno-strict-aliasing -frtti -fexceptions '
     os.environ['CFLAGS'] = ' -fPIC -ffunction-sections -funwind-tables -fstack-protector -fno-strict-aliasing '
     os.environ['LDFLAGS'] = '-Wl'
-    os.environ['ANDROID_NDK_HOME'] = ndk_dir
+    os.environ['ANDROID_NDK_ROOT'] = ndk_dir
     os.environ['PATH'] = '{}:{}'.format(toolchain_path, os.environ['PATH'])
 
 
@@ -117,8 +123,8 @@ def android_build(ndk_dir, arch, openssl_temp_dir, prefix, compile_threads):
         sys.exit(1)
 
     call_shell(
-        'cd {} && ./Configure {} --prefix={}'.format(
-            openssl_temp_dir, openssl_android_arch, prefix))
+        'cd {} && ./Configure {} -D__ANDROID_API__={} {} --prefix={}'.format(
+            openssl_temp_dir, openssl_android_arch, ANDROID_API, STATIC_ONLY, prefix))
 
     build(openssl_temp_dir, compile_threads)
 
@@ -249,8 +255,9 @@ def mac_universal_build(openssl_arm64_temp_dir, openssl_x64_temp_dir, prefix, co
 
 def linux_build(openssl_temp_dir, prefix, compile_threads):
     os.environ['CROSS_COMPILE'] = ''
-    os.environ['CC'] = f'{os.environ["CC"]} -fPIC'
-    call_shell(f'cd {openssl_temp_dir} && ./Configure linux-x86_64 --prefix={prefix}')
+    os.environ['CC'] = f'{os.environ.get("CC", "gcc")} -fPIC'
+    # linux-x86_64 or linux-aarch64
+    call_shell(f'cd {openssl_temp_dir} && ./Configure linux-{platform.machine()} {STATIC_ONLY} --prefix={prefix}')
 
     build(openssl_temp_dir, compile_threads)
 

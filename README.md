@@ -212,27 +212,21 @@ Having done this, you can now run the tests using the run-tests.py script. If th
 
 **NOTE**: In most cases, you can just add the changes to the native library and it should be fine. However, if you change the interface of the library, you have to also update the csharp library.
 
-### Using the build-openssl.py script to generate open ssl builds
+### Building OpenSSL
 
-Use it like the following:
+`deps/openssl` has the static libraries and the headers for each platform:
 
-```
-# Android armv7
+| Platform | Version | How to build it |
+|---|---|---|
+| Linux (x86_64) | 3.5.10 | `make build-openssl-linux`, on the oldest glibc that you support |
+| Android (armv7, arm64) | 3.5.10 | `make setup-android-linux build-openssl-android` |
+| Windows | 1.1.1q | `build-openssl.py`, with `deps/openssl-1.1.1q.tar.gz` |
+| macOS, iOS | 1.1.1q | https://github.com/tfgco/OpenSSL |
 
-./build-openssl.py --prefix /tmp/build_dir/android --compile-threads 32 --openssl-tar deps/openssl-1.1.1q.tar.gz android --ndk-dir /home/...path to.../android-ndk-r25b --arch armv7a
+The two `make` targets download the source of OpenSSL and compare its SHA-256. For another version:
 
-# Android aarch64
-
-./build-openssl.py --prefix /tmp/build_dir/android --compile-threads 32 --openssl-tar deps/openssl-1.1.1q.tar.gz android --ndk-dir /home/...path to.../android-ndk-r25b --arch aarch64
-
-# Linux
-
-CC=gcc ./build-openssl.py --prefix /tmp/build_dir/linux --compile-threads 32 --openssl-tar deps/openssl-1.1.1q.tar.gz linux
-
-# Mac and iOS
-
-For these we use the project at https://github.com/tfgco/OpenSSL
-
+```bash
+make build-openssl-linux OPENSSL_VERSION=3.5.x OPENSSL_SHA256=...
 ```
 
 ### Csharp lib contribution

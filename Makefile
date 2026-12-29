@@ -1,4 +1,7 @@
 ANDROID_TOOLCHAIN_FILE ?= temp/android-ndk-r25b/build/cmake/android.toolchain.cmake
+OPENSSL_VERSION ?= 3.5.10
+OPENSSL_SHA256 ?= 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+OPENSSL_TAR ?= temp/openssl-$(OPENSSL_VERSION).tar.gz
 
 setup-mac:
 	@brew install ninja cmake
@@ -12,6 +15,29 @@ setup-android-linux:
 	@mkdir -p temp
 	@curl https://dl.google.com/android/repository/android-ndk-r25b-linux.zip -o temp/android-ndk-r25b.zip
 	@unzip -qo temp/android-ndk-r25b.zip -d temp/
+
+setup-openssl:
+	@mkdir -p temp
+	@curl -fL https://github.com/openssl/openssl/releases/download/openssl-$(OPENSSL_VERSION)/openssl-$(OPENSSL_VERSION).tar.gz -o $(OPENSSL_TAR)
+	@echo "$(OPENSSL_SHA256)  $(OPENSSL_TAR)" | shasum -a 256 -c -
+
+# Replaces deps/openssl/linux with a build for this machine (x86_64 or arm64). Build on the oldest glibc that you support, for example in the Dockerfile.
+build-openssl-linux: setup-openssl
+	@./build-openssl.py --prefix /tmp/openssl/linux --force --openssl-tar $(OPENSSL_TAR) linux
+	@rm -rf deps/openssl/linux
+	@mkdir -p deps/openssl/linux/lib
+	@cp -r /tmp/openssl/linux/include deps/openssl/linux/
+	@cp /tmp/openssl/linux/lib/libssl.a /tmp/openssl/linux/lib/libcrypto.a deps/openssl/linux/lib/
+
+# Replaces deps/openssl/android. Both processors share the headers.
+build-openssl-android: setup-openssl
+	@./build-openssl.py --prefix /tmp/openssl/android --force --openssl-tar $(OPENSSL_TAR) android --arch armv7a --ndk-dir temp/android-ndk-r25b
+	@./build-openssl.py --prefix /tmp/openssl/android64 --force --openssl-tar $(OPENSSL_TAR) android --arch aarch64 --ndk-dir temp/android-ndk-r25b
+	@rm -rf deps/openssl/android
+	@mkdir -p deps/openssl/android/lib/armeabi-v7a deps/openssl/android/lib/arm64-v8a
+	@cp -r /tmp/openssl/android64/include deps/openssl/android/
+	@cp /tmp/openssl/android/lib/libssl.a /tmp/openssl/android/lib/libcrypto.a deps/openssl/android/lib/armeabi-v7a/
+	@cp /tmp/openssl/android64/lib/libssl.a /tmp/openssl/android64/lib/libcrypto.a deps/openssl/android/lib/arm64-v8a/
 
 build-android:
 	@rm -rf _builds/android
