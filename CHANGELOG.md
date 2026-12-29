@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning]
 (https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Fixed
+- Malformed messages from the server no longer end the app: a broken compressed body, a push with an unknown route code, and a push whose route is longer than the message
+
 ## 4.6.5 - 2025-12-02
 ### Fixed
 - Fixed `DllNotFoundException` on Unity Editor running on Mac OS due to missing `zlib` dependency

@@ -23,6 +23,7 @@ MOCK_SERVERS = [
     ('mock-timeout-server.js', 'mock-timeout-server-log'),
     ('mock-destroy-socket-server.js', 'mock-destroy-socket-server-log'),
     ('mock-kill-client-server.js', 'mock-kill-client-server-log'),
+    ('mock-malformed-message-server.js', 'mock-malformed-message-server-log'),
 ]
 
 mock_server_processes = []
