@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 (https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- The option `verify_host` of `pc_client_config_t`: the certificate of the server has to be for the host of the connection. It is off by default
+
 ### Changed
 - Linux and Android: OpenSSL 3.5.10 instead of 1.1.1q, built with `make build-openssl-linux` and `make build-openssl-android`
 

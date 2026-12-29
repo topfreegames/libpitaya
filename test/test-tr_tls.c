@@ -369,6 +369,89 @@ test_unexpected_disconnect(const MunitParameter params[], void *data)
     return MUNIT_OK;
 }
 
+static int VERIFY_HOST_OK_EVENTS[] = {PC_EV_CONNECTED, PC_EV_DISCONNECT};
+static int VERIFY_HOST_FAIL_EVENTS[] = {PC_EV_CONNECT_FAILED};
+
+static void
+verify_host_ok_event_cb(pc_client_t* client, int ev_type, void* ex_data, const char* arg1, const char* arg2)
+{
+    Unused(client); Unused(arg1); Unused(arg2);
+    flag_t *flag = (flag_t*)ex_data;
+    int num_called = flag_get_num_called(flag);
+    assert_int(num_called, <, ArrayCount(VERIFY_HOST_OK_EVENTS));
+    assert_int(ev_type, ==, VERIFY_HOST_OK_EVENTS[num_called]);
+    flag_set(flag);
+}
+
+static void
+verify_host_fail_event_cb(pc_client_t* client, int ev_type, void* ex_data, const char* arg1, const char* arg2)
+{
+    Unused(client); Unused(arg2);
+    flag_t *flag = (flag_t*)ex_data;
+    int num_called = flag_get_num_called(flag);
+    assert_int(num_called, <, ArrayCount(VERIFY_HOST_FAIL_EVENTS));
+    assert_int(ev_type, ==, VERIFY_HOST_FAIL_EVENTS[num_called]);
+    assert_string_equal(arg1, "TLS Handshake Error");
+    flag_set(flag);
+}
+
+static MunitResult
+test_verify_host(const MunitParameter params[], void *data)
+{
+    Unused(data); Unused(params);
+
+    // The certificate of the mock server is for the name "localhost", and for no IP address.
+    const struct {
+        const char *host;
+        bool verify_host;
+        bool is_ok;
+    } CASES[] = {
+        {"localhost", true, true},
+        {LOCALHOST, true, false},
+        // The host of the last connection does not count.
+        {"localhost", true, true},
+        {LOCALHOST, false, true},
+    };
+
+    assert_int(tr_uv_tls_set_ca_file(CRT, NULL), ==, PC_RC_OK);
+
+    // One client for each value of the option, because a client can connect to different hosts.
+    for (int verify_host = 0; verify_host < 2; ++verify_host) {
+        pc_client_config_t config = PC_CLIENT_CONFIG_TEST;
+        config.transport_name = PC_TR_NAME_UV_TLS;
+        config.verify_host = verify_host;
+
+        pc_client_init_result_t res = pc_client_init(NULL, &config);
+        g_client = res.client;
+        assert_int(res.rc, ==, PC_RC_OK);
+
+        for (size_t i = 0; i < ArrayCount(CASES); ++i) {
+            if (CASES[i].verify_host != (bool)verify_host) {
+                continue;
+            }
+
+            flag_t flag = flag_make();
+            int handler_id = pc_client_add_ev_handler(
+                g_client, CASES[i].is_ok ? verify_host_ok_event_cb : verify_host_fail_event_cb, &flag, NULL);
+            assert_int(handler_id, !=, PC_EV_INVALID_HANDLER_ID);
+
+            assert_int(pc_client_connect(g_client, CASES[i].host, g_compression_mock_server.tls_port, NULL), ==, PC_RC_OK);
+            assert_int(flag_wait(&flag, 60), ==, FLAG_SET);
+            if (CASES[i].is_ok) {
+                assert_int(pc_client_disconnect(g_client), ==, PC_RC_OK);
+                assert_int(flag_wait(&flag, 60), ==, FLAG_SET);
+            }
+
+            assert_int(pc_client_rm_ev_handler(g_client, handler_id), ==, PC_RC_OK);
+            flag_cleanup(&flag);
+        }
+
+        assert_int(pc_client_cleanup(g_client), ==, PC_RC_OK);
+    }
+
+    return MUNIT_OK;
+}
+
 static MunitTest tests[] = {
     {"/no_client_certificate", test_no_client_certificate, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/wrong_client_certificate", test_wrong_client_certificate, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
@@ -378,6 +461,7 @@ static MunitTest tests[] = {
     {"/add_pinned_key_errors", test_add_key_pinned_errors, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/cleanup_before_connection_done", test_cleanup_before_connection_done, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/unexpected_disconnect", test_unexpected_disconnect, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/verify_host", test_verify_host, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
 };
 

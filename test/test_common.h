@@ -75,7 +75,8 @@ static test_server_t g_test_protobuf_server = {3351, 3352};
     NULL, /* local_storage_cb */            \
     NULL, /* ls_ex_data */                  \
     PC_TR_NAME_UV_TCP, /* transport_name */ \
-    0 /* disable_compression */             \
+    0, /* disable_compression */            \
+    0 /* verify_host */                     \
 }
 
 #endif // TEST_COMMON_H

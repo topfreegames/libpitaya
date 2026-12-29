@@ -12,6 +12,7 @@
 #include <pc_lib.h>
 #include <pc_pitaya_i.h>
 #include <string.h>
+#include <openssl/x509v3.h>
 
 #include "tr_uv_tcp_aux.h"
 #include "tr_uv_tls_aux.h"
@@ -136,6 +137,28 @@ out:
     return key_pinned;
 }
 
+/*
+ * From now on the handshake only succeeds if the certificate of the server is for this host.
+ *
+ * NOTE: SSL_set1_host only knows IP addresses since OpenSSL 3.
+ */
+static bool tls__expect_host(SSL* ssl, const char* host)
+{
+    X509_VERIFY_PARAM* param = SSL_get0_param(ssl);
+
+    X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+
+    /*
+     * The SSL object is the same for each connection of the client, so forget the last host. Its session
+     * has to go too: a server that resumes a session does not send its certificate again.
+     */
+    SSL_set_session(ssl, NULL);
+    X509_VERIFY_PARAM_set1_host(param, NULL, 0);
+    X509_VERIFY_PARAM_set1_ip(param, NULL, 0);
+
+    return X509_VERIFY_PARAM_set1_ip_asc(param, host) || X509_VERIFY_PARAM_set1_host(param, host, 0);
+}
+
 void tls__conn_done_cb(uv_connect_t* conn, int status)
 {
     GET_TLS(conn);
@@ -150,6 +173,12 @@ void tls__conn_done_cb(uv_connect_t* conn, int status)
     }
 
     if (!status) {
+        if (tt->config->verify_host && !tls__expect_host(tls->tls, tt->host)) {
+            pc_lib_log(PC_LOG_ERROR, "tls__conn_done_cb - can not verify the host %s", tt->host);
+            tls__emit_error_event(tls);
+            return;
+        }
+
         pc_lib_log(PC_LOG_INFO, "tls__conn_done_cb - send client hello");
 
         SSL_set_info_callback(tls->tls, tls__info_callback);

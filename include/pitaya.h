@@ -145,6 +145,13 @@ typedef struct {
     int transport_name;
     
     int disable_compression;
+
+    /**
+     * Only for the TLS transport: the handshake fails if the certificate of the server is not for the
+     * host given to `pc_client_connect`, a name or an IP address. The default is 0: the certificate only
+     * has to come from an issuer that the client trusts.
+     */
+    int verify_host;
 } pc_client_config_t;
 
 #define PC_CLIENT_CONFIG_DEFAULT                      \
@@ -159,7 +166,8 @@ typedef struct {
     NULL, /* local_storage_cb */                      \
     NULL, /* ls_ex_data */                            \
     PC_TR_NAME_UV_TCP, /* transport_name */           \
-    0 /* disable_compression */                       \
+    0, /* disable_compression */                      \
+    0 /* verify_host */                               \
 }
 
 PC_EXPORT int pc_lib_version(void);
