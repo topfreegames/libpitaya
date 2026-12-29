@@ -266,11 +266,7 @@ if(NOT IOS AND NOT ANDROID AND NOT BUILD_MACOS_BUNDLE)
         test/response.pb.h
         test/session-data.pb.h)
 
-    if (WIN32)
-        set_target_properties(pitaya_tests PROPERTIES OUTPUT_NAME "tests" C_STANDARD 11)
-    else()
-        set_target_properties(pitaya_tests PROPERTIES OUTPUT_NAME "tests")
-    endif()
+    set_target_properties(pitaya_tests PROPERTIES OUTPUT_NAME "tests" C_STANDARD 11)
 
     target_include_directories(pitaya_tests
         PUBLIC
