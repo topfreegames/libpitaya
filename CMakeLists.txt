@@ -223,6 +223,7 @@ if(NOT IOS AND NOT ANDROID AND NOT BUILD_MACOS_BUNDLE)
         test/main.c
         test/test_compression.c
         test/test_kick.c
+        test/test_malformed_message.c
         test/test_notify.c
         test/test_pc_client.c
         test/test_protobuf.c

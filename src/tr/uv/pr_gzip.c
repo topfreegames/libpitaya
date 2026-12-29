@@ -34,6 +34,7 @@ int pr_decompress(unsigned char** output,
     }
 
     *output = NULL;
+    *output_size = 0;
 
     inflate_s.next_in = (Bytef *)data;
     inflate_s.avail_in = (unsigned int)size;
@@ -59,7 +60,9 @@ int pr_decompress(unsigned char** output,
         {
             char * error_msg = inflate_s.msg;
             printf("error decompressing: %s\n", error_msg);
-            return inflateEnd(&inflate_s);
+            // NOTE: inflateEnd returns Z_OK here, therefore its result does not tell that the data is broken.
+            inflateEnd(&inflate_s);
+            return Z_DATA_ERROR;
         }
         
         size_uncompressed += (2 * size - inflate_s.avail_out);
