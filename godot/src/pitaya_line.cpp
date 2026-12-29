@@ -1,5 +1,7 @@
 #include "pitaya_line.h"
 
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 #include <pc_assert.h>
 #include <pitaya.h>
 
@@ -21,6 +23,9 @@
 #ifndef _WIN32
 #include <signal.h>
 #endif
+
+// Of src/pc_lib.h.
+extern "C" bool pc_lib_is_key_pinned(uint8_t *key, size_t key_size);
 
 namespace {
 
@@ -50,6 +55,7 @@ struct Waiting {
 struct Line {
 	pc_client_t *client = nullptr;
 	bool has_reconnect = false;
+	bool has_tls = false;
 
 	// Never call libpitaya with this lock: it calls the callbacks with locks of its own, which its functions need too.
 	std::mutex mutex;
@@ -357,6 +363,23 @@ void end(Line &line, Event &&event) {
 	line.is_closed = true;
 }
 
+// libpitaya does not look at the key of the server after each TLS handshake: https://github.com/topfreegames/libpitaya/issues/112. So the line
+// looks at it again before it says that it is connected, and before it sends a message.
+bool is_key_pinned(Line &line) {
+	// The second one is the SSL of the connection.
+	void *const *data = static_cast<void *const *>(pc_client_trans_data(line.client));
+	const std::unique_ptr<X509, decltype(&X509_free)> certificate(SSL_get_peer_certificate(static_cast<SSL *>(data[1])), X509_free);
+	EVP_PKEY *key = certificate != nullptr ? X509_get0_pubkey(certificate.get()) : nullptr;
+	if (key == nullptr) {
+		return false;
+	}
+	unsigned char *bytes = nullptr;
+	const int size = i2d_PublicKey(key, &bytes);
+	const bool is_pinned = size > 0 && pc_lib_is_key_pinned(bytes, size_t(size));
+	OPENSSL_free(bytes);
+	return is_pinned;
+}
+
 Event make_end(pitaya_line_reason reason, pitaya_network_state network_state, const char *error, const char *description) {
 	Event event;
 	event.reason = reason;
@@ -372,8 +395,15 @@ void on_event(pc_client_t *, int type, void *of, const char *error, const char *
 	bool tries_again = line.has_reconnect;
 	switch (type) {
 		case PC_EV_CONNECTED:
-			connect(line);
-			return;
+			if (!line.has_tls || is_key_pinned(line)) {
+				connect(line);
+				return;
+			}
+			// The same end as for a key that libpitaya refuses.
+			pc_client_disconnect(line.client);
+			event = make_end(PITAYA_LINE_FAILED, PITAYA_NETWORK_FAIL_TO_CONNECT, "Public key from server is not pinned.", nullptr);
+			tries_again = false;
+			break;
 		case PC_EV_CONNECT_ERROR:
 			event = make_end(PITAYA_LINE_FAILED, PITAYA_NETWORK_FAIL_TO_CONNECT, error, description);
 			break;
@@ -474,6 +504,7 @@ pitaya_line *pitaya_line_open(const pitaya_line_options *options, const char **e
 
 	std::shared_ptr<Line> line = std::make_shared<Line>();
 	line->has_reconnect = options->reconnect;
+	line->has_tls = options->roots_file != nullptr;
 	pc_client_init_result_t result;
 	{
 		NoPipeSignal no_signal;

@@ -113,11 +113,13 @@ older event comes after it: `state` is the one of now, 3 (disconnecting) or 0.
 
 ## Tests
 
-They need the library for this computer (`tools/build.sh linux`). The first one also needs the mock servers of libpitaya:
+They need the library for this computer (`tools/build.sh linux`). The first one also needs the mock servers of libpitaya, and the last one Linux and
+Python 3:
 
 ```bash
 ./run-tests.py --only-deps &
 godot --headless --path godot --script test/test_pitaya_client.gd
 godot --headless --path godot --script test/test_pitaya_json.gd
 godot --headless --path godot --script test/test_pitaya_unity.gd
+godot --headless --path godot --script test/test_pitaya_key.gd
 ```

@@ -18,8 +18,10 @@ env = SConscript("godot-cpp/SConstruct", {"env": env})
 bindings = File("godot-cpp/gen/include/gdextension_interface.h").get_executor().get_all_targets()
 env.Depends(bindings, env.Value("32" if "32" in env["arch"] else "64"))
 
-env.Append(CPPPATH=["src/", Dir("../include").abspath])
 platform, arch = env["platform"], env["arch"]
+# deps/openssl/<platform> has the headers in include, and the libraries in lib or, for Android, in lib/<processor>.
+openssl_include = os.path.normpath(os.path.join(openssl, "../../include" if platform == "android" else "../include"))
+env.Append(CPPPATH=["src/", Dir("../include").abspath, openssl_include])
 name = {"linux": "libpitaya-linux.a", "android": "libpitaya-android.a", "macos": "libpitaya-mac.a", "ios": "libpitaya-ios.a"}[platform]
 libraries = [File(os.path.join(built, name)), File(os.path.join(built, "deps/libuv-1.44.2/libuv_a.a"))]
 libraries += [File(os.path.join(openssl, "libssl.a")), File(os.path.join(openssl, "libcrypto.a"))]
