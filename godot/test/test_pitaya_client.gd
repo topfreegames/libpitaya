@@ -53,7 +53,7 @@ func _test_options() -> void:
 
 func _test_request() -> void:
 	for tls in [0, TLS]:
-		var client := _open("localhost", COMPRESSION_PORT + tls)
+		var client := _open("127.0.0.1", COMPRESSION_PORT + tls)
 		_check("connected", await _next(client), {"kind": "connected"})
 		client.request(7, "some.route", "{}".to_utf8_buffer())
 		var body := '{"isCompressed":false}'.to_utf8_buffer()
@@ -65,7 +65,7 @@ func _test_request() -> void:
 
 
 func _test_requests_before_the_connection() -> void:
-	var client := _open("localhost", COMPRESSION_PORT)
+	var client := _open("127.0.0.1", COMPRESSION_PORT)
 	for id in [3, 1, 2]:
 		client.request(id, "some.route", "{}".to_utf8_buffer())
 	_check("connected first", (await _next(client))["kind"], "connected")
@@ -74,20 +74,20 @@ func _test_requests_before_the_connection() -> void:
 
 
 func _test_kick() -> void:
-	var client := _open("localhost", KICK_PORT)
+	var client := _open("127.0.0.1", KICK_PORT)
 	_check("connected", (await _next(client))["kind"], "connected")
 	_check("kicked", (await _next(client))["reason"], "kicked")
 
 
 func _test_timeout() -> void:
-	var client := _open("localhost", TIMEOUT_PORT)
+	var client := _open("127.0.0.1", TIMEOUT_PORT)
 	client.request(1, "some.route", "{}".to_utf8_buffer(), 1)
 	_check("connected", (await _next(client))["kind"], "connected")
 	_check("timeout", await _next(client), {"kind": "no_answer", "id": 1, "code": "PC_RC_TIMEOUT"})
 
 
 func _test_lost() -> void:
-	var client := _open("localhost", KILL_PORT)
+	var client := _open("127.0.0.1", KILL_PORT)
 	_check("connected", (await _next(client))["kind"], "connected")
 	_check("lost", (await _next(client))["reason"], "lost")
 

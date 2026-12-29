@@ -38,6 +38,8 @@ zlib and OpenSSL inside, and shows no name of them. Only the one for iOS leaves 
 `dispatch()` is the second way to take the events: it calls a function for each one, in their order. A push goes to the listeners of its route, and all
 other events go to the function that the game gives. Use `poll()` or `dispatch()` for one object, not both: they take from one queue.
 
+The listeners belong to one connection object: a script adds them again for each new object. In the client for Unity they stay after a new `Connect()`.
+
 ```gdscript
 func _ready() -> void:
 	client.on_route("room.chat", func(body: PackedByteArray) -> void: print(PitayaClient.decode_json(body)))
