@@ -3,8 +3,11 @@
 #include <pc_assert.h>
 #include <pitaya.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdio>
 #include <deque>
 #include <map>
@@ -29,6 +32,8 @@ struct Event {
 	pitaya_line_reason reason = PITAYA_LINE_FAILED;
 	std::string error;
 	std::string description;
+	int state = PC_ST_INITED;
+	pitaya_network_state network_state = PITAYA_NETWORK_CLOSED;
 };
 
 // A request or a notify that waits for the end of the handshake.
@@ -38,11 +43,13 @@ struct Waiting {
 	std::string route;
 	std::string body;
 	int timeout = 0;
+	std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 };
 
 // What the callbacks see. It lives until pc_client_cleanup() is ready.
 struct Line {
 	pc_client_t *client = nullptr;
+	bool has_reconnect = false;
 
 	// Never call libpitaya with this lock: it calls the callbacks with locks of its own, which its functions need too.
 	std::mutex mutex;
@@ -56,8 +63,11 @@ struct Line {
 	bool is_connected = false;
 	// PITAYA_LINE_CLOSED is in the queue. The client can still say that it is connecting: after PC_EV_PROTO_ERROR it does so for ever.
 	bool is_closed = false;
+	std::string serializer;
 
-	// Only the thread of the caller uses it.
+	// Only the thread of the caller uses them.
+	bool is_closing = false;
+	// Nobody may use the client any more.
 	bool is_cleaning = false;
 };
 
@@ -85,12 +95,55 @@ struct App {
 std::mutex &library_mutex = *new std::mutex;
 App &app = *new App;
 bool is_library_ready = false;
+// libpitaya has place for so many.
+constexpr int MAX_PINNED_KEYS = 10;
+int pinned_keys = 0;
 
-// The messages of libpitaya can have the body of a handshake.
-void write_no_log(int, const char *, ...) {}
+struct LogLine {
+	int level;
+	std::string text;
+};
+
+constexpr size_t MAX_LOG_LINES = 1000;
+std::atomic<int> log_level{ PC_LOG_DISABLE };
+std::mutex &log_mutex = *new std::mutex;
+std::deque<LogLine> &log_lines = *new std::deque<LogLine>;
+
+// On the thread of libpitaya, or on the one that calls it.
+void write_log(int level, const char *format, ...) {
+	if (level < log_level) {
+		return;
+	}
+	va_list arguments;
+	va_start(arguments, format);
+	va_list again;
+	va_copy(again, arguments);
+	const int size = vsnprintf(nullptr, 0, format, arguments);
+	va_end(arguments);
+	std::string text(size > 0 ? size_t(size) : 0, '\0');
+	if (size > 0) {
+		vsnprintf(&text[0], size_t(size) + 1, format, again);
+	}
+	va_end(again);
+	std::lock_guard<std::mutex> lock(log_mutex);
+	if (log_lines.size() == MAX_LOG_LINES) {
+		log_lines.pop_front();
+	}
+	log_lines.push_back({ level, std::move(text) });
+}
 
 void write_assert(const char *expression, const char *file, int line) {
 	fprintf(stderr, "libpitaya: %s is false (%s:%d)\n", expression, file, line);
+}
+
+// With library_mutex. Each function that needs libpitaya calls it first: its start forgets the pinned keys.
+void start_library() {
+	if (!is_library_ready) {
+		is_library_ready = true;
+		update_assert(write_assert);
+		pc_lib_init(write_log, nullptr, nullptr, nullptr, app.info());
+		pc_lib_skip_key_pin_check(true);
+	}
 }
 
 void copy(std::string &to, const pc_buf_t *from) {
@@ -188,41 +241,104 @@ void send_notify(Line &line, const char *route, const uint8_t *body, size_t body
 	}
 }
 
+int seconds_since(std::chrono::steady_clock::time_point start) {
+	return int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count());
+}
+
 // The server accepted the handshake. A message that comes while this works waits too: the messages keep their order.
 void connect(Line &line) {
+	const char *serializer = pc_client_serializer(line.client);
+	const std::string name = serializer != nullptr ? serializer : "";
+	pc_client_free_serializer(serializer);
 	std::unique_lock<std::mutex> lock(line.mutex);
-	line.events.emplace_back();
-	line.events.back().kind = PITAYA_LINE_CONNECTED;
+	// The caller can close a line with the option reconnect at each moment.
+	if (line.is_closed) {
+		return;
+	}
+	line.serializer = name;
+	Event event;
+	event.kind = PITAYA_LINE_CONNECTED;
+	event.state = PC_ST_CONNECTED;
+	event.network_state = PITAYA_NETWORK_CONNECTED;
+	line.events.push_back(std::move(event));
 	while (!line.waiting.empty()) {
 		const Waiting next = std::move(line.waiting.front());
 		line.waiting.pop_front();
 		lock.unlock();
 		const uint8_t *body = reinterpret_cast<const uint8_t *>(next.body.data());
+		const int timeout = line.has_reconnect && next.timeout > 0 ? std::max(1, next.timeout - seconds_since(next.start)) : next.timeout;
 		if (next.number == 0) {
-			send_notify(line, next.route.c_str(), body, next.body.size(), next.timeout);
+			send_notify(line, next.route.c_str(), body, next.body.size(), timeout);
 		} else {
-			send(line, next.number, next.route.c_str(), body, next.body.size(), next.timeout);
+			send(line, next.number, next.route.c_str(), body, next.body.size(), timeout);
 		}
 		lock.lock();
 	}
 	line.is_connected = true;
 }
 
+// With the lock of the line. Nobody sends this message any more.
+void give_up(Line &line, const Waiting &message, int code) {
+	if (message.number == 0) {
+		line.events.push_back(not_sent(message.route, code));
+		return;
+	}
+	const auto found = line.open.find(message.number);
+	if (found != line.open.end()) {
+		line.events.push_back(no_answer(found->second, code));
+		line.open.erase(found);
+	}
+}
+
+// With the option reconnect, a message can wait for many tries: the line looks at its time itself.
+void check_waiting(Line &line) {
+	if (!line.has_reconnect) {
+		return;
+	}
+	std::lock_guard<std::mutex> lock(line.mutex);
+	for (auto message = line.waiting.begin(); message != line.waiting.end();) {
+		if (message->timeout > 0 && seconds_since(message->start) >= message->timeout) {
+			give_up(line, *message, PC_RC_TIMEOUT);
+			message = line.waiting.erase(message);
+		} else {
+			++message;
+		}
+	}
+}
+
+// The line broke or did not open, and libpitaya tries again. It gives the end of each request that it has itself.
+void interrupt(Line &line, Event &&event) {
+	std::lock_guard<std::mutex> lock(line.mutex);
+	if (line.is_closed) {
+		return;
+	}
+	event.kind = PITAYA_LINE_BROKEN;
+	event.state = PC_ST_CONNECTING;
+	if (line.is_connected) {
+		event.reason = PITAYA_LINE_LOST;
+	}
+	line.events.push_back(std::move(event));
+	for (const Waiting &message : line.waiting) {
+		give_up(line, message, PC_RC_RESET);
+	}
+	line.waiting.clear();
+	line.is_connected = false;
+}
+
 // The line gives each open request its event itself. libpitaya does not do so for one that it took while it ended. Of the notifies, the line knows
 // only those that still wait for the handshake: libpitaya tells of those that it has.
-void end(Line &line, pitaya_line_reason reason, const char *error, const char *description) {
+void end(Line &line, Event &&event) {
 	std::lock_guard<std::mutex> lock(line.mutex);
 	// libpitaya can give more than one event for one end, for example when the caller closes a line that is connecting.
 	if (line.is_closed) {
 		return;
 	}
-	Event event;
 	event.kind = PITAYA_LINE_CLOSED;
 	// libpitaya reads each handshake of the server, and it can refuse a second one.
-	event.reason = reason == PITAYA_LINE_FAILED && line.is_connected ? PITAYA_LINE_LOST : reason;
-	event.error = error != nullptr ? error : "";
-	event.description = description != nullptr ? description : "";
-	if (reason != PITAYA_LINE_ENDED) {
+	if (event.reason == PITAYA_LINE_FAILED && line.is_connected) {
+		event.reason = PITAYA_LINE_LOST;
+	}
+	if (event.reason != PITAYA_LINE_ENDED) {
 		line.events.push_back(event);
 	}
 	for (const auto &request : line.open) {
@@ -233,7 +349,7 @@ void end(Line &line, pitaya_line_reason reason, const char *error, const char *d
 			line.events.push_back(not_sent(next.route, PC_RC_RESET));
 		}
 	}
-	if (reason == PITAYA_LINE_ENDED) {
+	if (event.reason == PITAYA_LINE_ENDED) {
 		line.events.push_back(event);
 	}
 	line.open.clear();
@@ -241,28 +357,53 @@ void end(Line &line, pitaya_line_reason reason, const char *error, const char *d
 	line.is_closed = true;
 }
 
+Event make_end(pitaya_line_reason reason, pitaya_network_state network_state, const char *error, const char *description) {
+	Event event;
+	event.reason = reason;
+	event.network_state = network_state;
+	event.error = error != nullptr ? error : "";
+	event.description = description != nullptr ? description : "";
+	return event;
+}
+
 void on_event(pc_client_t *, int type, void *of, const char *error, const char *description) {
 	Line &line = *static_cast<Line *>(of);
+	Event event;
+	bool tries_again = line.has_reconnect;
 	switch (type) {
 		case PC_EV_CONNECTED:
 			connect(line);
-			break;
+			return;
 		case PC_EV_CONNECT_ERROR:
+			event = make_end(PITAYA_LINE_FAILED, PITAYA_NETWORK_FAIL_TO_CONNECT, error, description);
+			break;
 		case PC_EV_CONNECT_FAILED:
-			end(line, PITAYA_LINE_FAILED, error, description);
+			event = make_end(PITAYA_LINE_FAILED, PITAYA_NETWORK_FAIL_TO_CONNECT, error, description);
+			// All other texts are a "no" of the server or of the client, and there is no second try.
+			tries_again = tries_again && event.error == "Failed to complete pitaya connection";
 			break;
 		case PC_EV_UNEXPECTED_DISCONNECT:
+			event = make_end(PITAYA_LINE_LOST, PITAYA_NETWORK_DISCONNECTED, error, description);
+			break;
 		case PC_EV_PROTO_ERROR:
-			end(line, PITAYA_LINE_LOST, error, description);
+			event = make_end(PITAYA_LINE_LOST, PITAYA_NETWORK_ERROR, error, description);
+			event.state = PC_ST_CONNECTING;
 			break;
 		case PC_EV_KICKED_BY_SERVER:
-			end(line, PITAYA_LINE_KICKED, error, description);
+			event = make_end(PITAYA_LINE_KICKED, PITAYA_NETWORK_KICKED, error, description);
+			tries_again = false;
 			break;
 		case PC_EV_DISCONNECT:
-			end(line, PITAYA_LINE_ENDED, error, description);
+			event = make_end(PITAYA_LINE_ENDED, PITAYA_NETWORK_DISCONNECTED, error, description);
+			tries_again = false;
 			break;
 		default:
-			break;
+			return;
+	}
+	if (tries_again) {
+		interrupt(line, std::move(event));
+	} else {
+		end(line, std::move(event));
 	}
 }
 
@@ -302,8 +443,9 @@ void clean(const std::shared_ptr<Line> &line) {
 
 struct pitaya_line {
 	std::shared_ptr<Line> line;
-	// The event that the caller has now.
+	// The event and the text that the caller has now.
 	Event event;
+	std::string serializer;
 };
 
 void pitaya_line_set_app(const char *platform, const char *version, const char *build_number) {
@@ -319,12 +461,7 @@ void pitaya_line_set_app(const char *platform, const char *version, const char *
 pitaya_line *pitaya_line_open(const pitaya_line_options *options, const char **error) {
 	{
 		std::lock_guard<std::mutex> lock(library_mutex);
-		if (!is_library_ready) {
-			is_library_ready = true;
-			update_assert(write_assert);
-			pc_lib_init(write_no_log, nullptr, nullptr, nullptr, app.info());
-			pc_lib_skip_key_pin_check(true);
-		}
+		start_library();
 		if (options->roots_file != nullptr && tr_uv_tls_set_ca_file(options->roots_file, nullptr) != PC_RC_OK) {
 			*error = "roots_file";
 			return nullptr;
@@ -332,10 +469,11 @@ pitaya_line *pitaya_line_open(const pitaya_line_options *options, const char **e
 	}
 	pc_client_config_t config = PC_CLIENT_CONFIG_DEFAULT;
 	config.conn_timeout = options->connect_timeout;
-	config.enable_reconn = 0;
+	config.enable_reconn = options->reconnect;
 	config.transport_name = options->roots_file != nullptr ? PC_TR_NAME_UV_TLS : PC_TR_NAME_UV_TCP;
 
 	std::shared_ptr<Line> line = std::make_shared<Line>();
+	line->has_reconnect = options->reconnect;
 	pc_client_init_result_t result;
 	{
 		NoPipeSignal no_signal;
@@ -396,7 +534,15 @@ void pitaya_line_notify(pitaya_line *of, const char *route, const uint8_t *body,
 	send_notify(line, route, body, body_size, timeout);
 }
 
+size_t pitaya_line_count(pitaya_line *of) {
+	Line &line = *of->line;
+	check_waiting(line);
+	std::lock_guard<std::mutex> lock(line.mutex);
+	return line.events.size();
+}
+
 bool pitaya_line_poll(pitaya_line *of, pitaya_line_event *event) {
+	check_waiting(*of->line);
 	{
 		std::lock_guard<std::mutex> lock(of->line->mutex);
 		if (of->line->events.empty()) {
@@ -406,9 +552,28 @@ bool pitaya_line_poll(pitaya_line *of, pitaya_line_event *event) {
 		of->line->events.pop_front();
 	}
 	const Event &from = of->event;
+	// The line has its end: with no client it never connects again.
+	if (from.kind == PITAYA_LINE_CLOSED && of->line->has_reconnect) {
+		clean(of->line);
+	}
+	const int state = of->line->is_closing ? pitaya_line_state(of) : from.state;
 	*event = { from.kind, from.id, from.route.c_str(), reinterpret_cast<const uint8_t *>(from.body.data()), from.body.size(), from.reason,
-		from.error.c_str(), from.description.c_str() };
+		from.error.c_str(), from.description.c_str(), state, from.network_state };
 	return true;
+}
+
+int pitaya_line_state(pitaya_line *of) {
+	return of->line->is_cleaning ? PC_ST_INITED : pc_client_state(of->line->client);
+}
+
+int pitaya_line_quality(pitaya_line *of) {
+	return of->line->is_cleaning ? -1 : pc_client_conn_quality(of->line->client);
+}
+
+const char *pitaya_line_serializer(pitaya_line *of) {
+	std::lock_guard<std::mutex> lock(of->line->mutex);
+	of->serializer = of->line->serializer;
+	return of->serializer.c_str();
 }
 
 void pitaya_line_close(pitaya_line *of) {
@@ -416,13 +581,13 @@ void pitaya_line_close(pitaya_line *of) {
 	if (line.is_cleaning) {
 		return;
 	}
-	{
-		std::lock_guard<std::mutex> lock(line.mutex);
-		if (line.is_closed) {
-			return;
-		}
+	line.is_closing = true;
+	if (line.has_reconnect) {
+		end(line, make_end(PITAYA_LINE_ENDED, PITAYA_NETWORK_DISCONNECTED, nullptr, nullptr));
+		clean(of->line);
+	} else {
+		pc_client_disconnect(line.client);
 	}
-	pc_client_disconnect(line.client);
 }
 
 void pitaya_line_free(pitaya_line *of) {
@@ -439,4 +604,44 @@ bool pitaya_line_shutdown(int milliseconds) {
 	}
 	lock.lock();
 	return lines_changed.wait_for(lock, std::chrono::milliseconds(milliseconds), [] { return lines.empty(); });
+}
+
+const char *pitaya_line_add_pinned_key(const char *certificate) {
+	std::lock_guard<std::mutex> lock(library_mutex);
+	start_library();
+	const int code = pinned_keys < MAX_PINNED_KEYS ? pc_lib_add_pinned_public_key_from_certificate_string(certificate) : PC_RC_ERROR;
+	if (code != PC_RC_OK) {
+		return pc_client_rc_str(code);
+	}
+	pinned_keys++;
+	pc_lib_skip_key_pin_check(false);
+	return "";
+}
+
+void pitaya_line_clear_pinned_keys() {
+	std::lock_guard<std::mutex> lock(library_mutex);
+	start_library();
+	pc_lib_clear_pinned_public_keys();
+	pinned_keys = 0;
+}
+
+void pitaya_line_skip_key_check(bool skip) {
+	std::lock_guard<std::mutex> lock(library_mutex);
+	start_library();
+	pc_lib_skip_key_pin_check(skip);
+}
+
+void pitaya_line_set_log_level(int level) {
+	log_level = level;
+}
+
+void pitaya_line_poll_log(void (*take)(void *data, int level, const char *text), void *data) {
+	std::deque<LogLine> now;
+	{
+		std::lock_guard<std::mutex> lock(log_mutex);
+		now.swap(log_lines);
+	}
+	for (const LogLine &line : now) {
+		take(data, line.level, line.text.c_str());
+	}
 }
