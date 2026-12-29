@@ -1,0 +1,51 @@
+#!/usr/bin/env python
+# The GDExtension of libpitaya: one library for each platform and processor, with libpitaya, libuv, OpenSSL and zlib inside. tools/build.sh builds
+# the static libraries with CMake, and then calls this file.
+#   LIBPITAYA_BUILD  the folder where CMake built libpitaya
+#   OPENSSL          the folder with libssl.a and libcrypto.a of this platform
+import os
+
+built = Dir(ARGUMENTS.pop("LIBPITAYA_BUILD")).abspath
+openssl = Dir(ARGUMENTS.pop("OPENSSL")).abspath
+
+env = Environment(tools=["default"], PLATFORM="")
+# The oldest API that has all that we use, thus one library is good for each newer Godot. Only the classes of the profile are built.
+env["api_version"] = "4.5"
+env["build_profile"] = File("build_profile.json").abspath
+env = SConscript("godot-cpp/SConstruct", {"env": env})
+# godot-cpp generates its sources with the type sizes of the processor (String: 4 bytes on arm32, 8 on arm64), but does not
+# tell scons: without this dependency, arm32 after arm64 compiles with the sizes of arm64, also from SCONS_CACHE.
+bindings = File("godot-cpp/gen/include/gdextension_interface.h").get_executor().get_all_targets()
+env.Depends(bindings, env.Value("32" if "32" in env["arch"] else "64"))
+
+env.Append(CPPPATH=["src/", Dir("../include").abspath])
+platform, arch = env["platform"], env["arch"]
+name = {"linux": "libpitaya-linux.a", "android": "libpitaya-android.a", "macos": "libpitaya-mac.a", "ios": "libpitaya-ios.a"}[platform]
+libraries = [File(os.path.join(built, name)), File(os.path.join(built, "deps/libuv-1.44.2/libuv_a.a"))]
+libraries += [File(os.path.join(openssl, "libssl.a")), File(os.path.join(openssl, "libcrypto.a"))]
+if platform in ("linux", "macos"):
+    libraries.append(File(os.path.join(built, "deps/zlib/libz.a")))
+else:
+    libraries.append("z")
+
+sources = Glob("src/*.cpp")
+if platform == "ios":
+    simulator = ".simulator" if env["ios_simulator"] else ""
+    # tools/build.sh joins it with the static libraries.
+    library = env.StaticLibrary("build/ios/libpitaya_godot.{}{}.a".format(arch, simulator), source=sources)
+else:
+    env.Append(LIBS=libraries)
+    if platform == "macos":
+        # Only the entry of the extension is visible: a different library of the app can have a different OpenSSL.
+        env.Append(LINKFLAGS=["-Wl,-dead_strip", "-Wl,-exported_symbol,_pitaya_library_init"])
+        target = "addons/pitaya/bin/macos/libpitaya_godot.macos.dylib"
+    else:
+        # nodelete: a thread can still work in this library when the engine closes it.
+        env.Append(LINKFLAGS=["-Wl,--gc-sections", "-Wl,--exclude-libs,ALL", "-Wl,-z,nodelete", "-Wl,-z,max-page-size=16384"])
+        if platform == "linux":
+            env.Append(LIBS=["dl", "pthread"])
+        target = "addons/pitaya/bin/{0}/libpitaya_godot.{0}.{1}.so".format(platform, arch)
+    library = env.SharedLibrary(target, source=sources)
+
+env.NoCache(library)
+Default(library)
