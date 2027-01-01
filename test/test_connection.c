@@ -355,6 +355,7 @@ test_many_requests(const MunitParameter params[], void *data)
 
 /* In hex, because they go to the server in the options of the handshake, which are JSON. */
 static const char *BROKEN_HANDSHAKES[] = {
+    "5b315d", /* [1] */
     "7b22", /* {" */
     "7b225c", /* {"\ */
     "7b225c7531223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d", /* {"\u1":"aaa..."}: less than 4 digits */
@@ -362,6 +363,17 @@ static const char *BROKEN_HANDSHAKES[] = {
     "789cab560200011a009e", /* {" with compression */
     "789cab564ace4f4955b2323230d0512aae2c56b2aa56ca484d2c2a494a4d2c51b232acad0500", /* a good answer with compression, and its end is missing */
 };
+
+static void
+expect_handshake_error(int transport, const char *handshake_opts)
+{
+    session_t session;
+    open_session(&session, transport, 30);
+    connect_to(&session, LOCALHOST, handshake_opts);
+    wait_for(&session, "PC_EV_CONNECT_FAILED Handshake Error\n", 5000);
+    assert_int(pc_client_state(session.client), ==, PC_ST_INITED);
+    close_session(&session);
+}
 
 /* An answer to the handshake that nobody can read ends the connection, and the client reads nothing behind its end. */
 static MunitResult
@@ -371,15 +383,12 @@ test_broken_handshake(const MunitParameter params[], void *data)
 
     for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
         for (size_t j = 0; j < ArrayCount(BROKEN_HANDSHAKES); j++) {
-            session_t session;
             char opts[512];
             snprintf(opts, sizeof(opts), "{\"answer\": \"%s\"}", BROKEN_HANDSHAKES[j]);
-            open_session(&session, TRANSPORTS[i], 30);
-            connect_to(&session, LOCALHOST, opts);
-            wait_for(&session, "PC_EV_CONNECT_FAILED Handshake Error\n", 5000);
-            assert_int(pc_client_state(session.client), ==, PC_ST_INITED);
-            close_session(&session);
+            expect_handshake_error(TRANSPORTS[i], opts);
         }
+        /* One million arrays inside each other. */
+        expect_handshake_error(TRANSPORTS[i], "{\"depth\": 1000000}");
     }
     return MUNIT_OK;
 }
@@ -393,7 +402,7 @@ count_assertion(const char *expression, const char *file, int line)
     munit_logf(MUNIT_LOG_ERROR, "%s:%d: %s", file, line, expression);
 }
 
-/* A server can refuse a client with a kick in the place of the answer to the handshake. */
+/* A server can refuse a client with a kick in the place of the answer to the handshake. What comes behind the kick is nothing for the client. */
 static MunitResult
 test_kick_in_handshake(const MunitParameter params[], void *data)
 {
@@ -403,7 +412,7 @@ test_kick_in_handshake(const MunitParameter params[], void *data)
     for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
         session_t session;
         open_session(&session, TRANSPORTS[i], 30);
-        connect_to(&session, LOCALHOST, "{\"kick\": true}");
+        connect_to(&session, LOCALHOST, "{\"kicks\": 2}");
         wait_for(&session, "PC_EV_KICKED_BY_SERVER -\n", 5000);
         sleep_ms(100);
         assert_string_equal(session.told, "PC_EV_KICKED_BY_SERVER -\n");
