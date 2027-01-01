@@ -197,14 +197,13 @@ def android() -> None:
 
 
 def ios() -> None:
-    """A real app links for a phone and for a simulator. .run/ios has the one for a phone, with no signature: it runs the tests."""
+    """A real app links for a phone. .run/ios has it, with no signature: it runs the tests. The templates of Godot have no simulator for arm64."""
     folder = copy_for_an_app("ios_project")
     godot("--export-release", "iOS", str(folder / "app/game.ipa"), project=folder, limit=BUILD_LIMIT_SECONDS)
-    for sdk in ("iphonesimulator", "iphoneos"):
-        # Not in the folder of the Xcode project, which searches all its subfolders for frameworks.
-        code, output = run("xcodebuild", "-project", "game.xcodeproj", "-scheme", "game", "-sdk", sdk, "-configuration", "Release", "-derivedDataPath",
-                           str(folder / "build"), "-quiet", "-jobs", os.environ.get("JOBS", str(os.cpu_count())), "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "build", limit=BUILD_LIMIT_SECONDS, cwd=folder / "app")
-        assert code == 0, output[-8000:]
+    # Not in the folder of the Xcode project, which searches all its subfolders for frameworks.
+    code, output = run("xcodebuild", "-project", "game.xcodeproj", "-scheme", "game", "-sdk", "iphoneos", "-configuration", "Release", "-derivedDataPath",
+                       str(folder / "build"), "-quiet", "-jobs", os.environ.get("JOBS", str(os.cpu_count())), "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "build", limit=BUILD_LIMIT_SECONDS, cwd=folder / "app")
+    assert code == 0, output[-8000:]
     shutil.rmtree(RUN / "ios", ignore_errors=True)
     shutil.copytree(folder / "build/Build/Products/Release-iphoneos/game.app", RUN / "ios/game.app", symlinks=True)
     shutil.rmtree(folder)
