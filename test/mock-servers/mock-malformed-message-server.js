@@ -1,6 +1,7 @@
 const net = require('net');
 const tls = require('tls');
 const fs = require('fs');
+const zlib = require('zlib');
 const pkt = require('./packet.js');
 const message = require('./message.js');
 
@@ -18,6 +19,8 @@ const GZIP = 0x10;
 const MALFORMED_MESSAGES = {
     // The header of zlib, and then no valid block.
     'response.broken_compression': (id) => [RESPONSE | GZIP, id, 0x78, 0x9C, 0xFF, 0xFF, 0xFF, 0xFF],
+    // All of the body, and not the checksum at its end.
+    'response.cut_compression': (id) => [RESPONSE | GZIP, id, ...zlib.deflateSync('{"a": 1}').slice(0, -4)],
     'push.broken_compression': () => [PUSH | GZIP, 1, 'a'.charCodeAt(0), 0x78, 0x9C, 0xFF, 0xFF, 0xFF, 0xFF],
     // The client has no dictionary of routes.
     'push.unknown_route_code': () => [PUSH | ROUTE_COMPRESSED, 0, 4, '{'.charCodeAt(0), '}'.charCodeAt(0)],

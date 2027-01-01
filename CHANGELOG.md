@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - With TLS, a server whose public key is not pinned got the handshake of Pitaya, with the data of the user in it, before the client closed the connection ([#112](https://github.com/topfreegames/libpitaya/issues/112))
 - A disconnect while the client was connecting gave a second event, "Connect Timeout", and with the reconnection on the client connected again by itself
 - Malformed messages from the server no longer end the app: a broken compressed body, a push with an unknown route code, and a push whose route is longer than the message
+- The client could read and write behind the end of the answer to the handshake, if the JSON in it had no end or had a `\u` with less than 4 digits. Now such an answer gives "Handshake Error"
+- A compressed body whose end is missing counted as complete. Now it is a malformed message
+- A kick in the place of the answer to the handshake wrote a failed assertion into the log
 
 ## 4.6.5 - 2025-12-02
 ### Fixed

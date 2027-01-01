@@ -23,6 +23,7 @@ const ROUTES = {
     'handshakes': (connection, id) => {
         connection.socket.write(response(id, Buffer.from(`${handshakes}`)));
     },
+    'echo': (connection, id) => connection.socket.write(response(id, Buffer.from('{}'))),
     'many': () => many++,
     'many.count': (connection, id) => {
         connection.socket.write(response(id, Buffer.from(`${many}`)));
@@ -46,13 +47,21 @@ const ROUTES = {
 };
 
 function response(id, body) {
-    return pkt.encode(pkt.PacketType.Data, Buffer.concat([Buffer.from([RESPONSE, id]), body]));
+    const head = [RESPONSE];
+    // 7 bits of the id in each byte, the low ones first.
+    for (; id > 0x7f; id >>= 7) {
+        head.push((id & 0x7f) | 0x80);
+    }
+    head.push(id);
+    return pkt.encode(pkt.PacketType.Data, Buffer.concat([Buffer.from(head), body]));
 }
 
 class Connection {
     constructor(socket) {
         this.socket = socket;
         this.buffer = Buffer.alloc(0);
+        // Without it, the system keeps the second of two short answers until the client confirms the first one: 40 ms.
+        socket.setNoDelay(true);
         socket.on('data', (buffer) => {
             this.buffer = Buffer.concat([this.buffer, buffer]);
             this.readPackets();
@@ -77,9 +86,7 @@ class Connection {
         switch (packet.type) {
         case pkt.PacketType.Handshake:
             handshakes++;
-            if (!JSON.parse(packet.data).user) {
-                pkt.sendHandshakeResponse(this.socket);
-            }
+            this.answerHandshake(JSON.parse(packet.data).user);
             break;
 
         case pkt.PacketType.HandshakeAck:
@@ -95,6 +102,17 @@ class Connection {
                 ROUTES[msg.route](this, msg.id);
             }
             break;
+        }
+    }
+
+    // What the client puts into `user` tells what it gets. Something else there gets no answer.
+    answerHandshake(user) {
+        if (!user) {
+            pkt.sendHandshakeResponse(this.socket);
+        } else if (user.answer) {
+            this.socket.write(pkt.encode(pkt.PacketType.Handshake, Buffer.from(user.answer, 'hex')));
+        } else if (user.kick) {
+            this.socket.write(pkt.encode(pkt.PacketType.Kick));
         }
     }
 
