@@ -11,6 +11,7 @@ const TLS_PORT = TCP_PORT+1;
 const HEARTBEAT_INTERVAL = 1;
 
 const RESPONSE = 0x02 << 1;
+const ERROR = 0x20;
 const PIECES = 30;
 
 // How many clients sent the handshake of Pitaya.
@@ -24,6 +25,7 @@ const ROUTES = {
         connection.socket.write(response(id, Buffer.from(`${handshakes}`)));
     },
     'echo': (connection, id) => connection.socket.write(response(id, Buffer.from('{}'))),
+    'empty.error': (connection, id) => connection.socket.write(response(id, Buffer.alloc(0), ERROR)),
     'many': () => many++,
     'many.count': (connection, id) => {
         connection.socket.write(response(id, Buffer.from(`${many}`)));
@@ -46,8 +48,8 @@ const ROUTES = {
     'silence': (connection) => connection.stopHeartbeats(),
 };
 
-function response(id, body) {
-    const head = [RESPONSE];
+function response(id, body, flags = 0) {
+    const head = [RESPONSE | flags];
     // 7 bits of the id in each byte, the low ones first.
     for (; id > 0x7f; id >>= 7) {
         head.push((id & 0x7f) | 0x80);
