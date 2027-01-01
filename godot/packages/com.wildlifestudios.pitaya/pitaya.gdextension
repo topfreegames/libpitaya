@@ -1,0 +1,18 @@
+[configuration]
+
+entry_symbol = "pitaya_init"
+compatibility_minimum = "4.7"
+
+; The same library is for a debug build and for a release one. On the web, each connection fails with an error: a page cannot open a connection of this kind.
+[libraries]
+
+android.arm64 = "bin/android/libpitaya.arm64.so"
+android.arm32 = "bin/android/libpitaya.arm32.so"
+android.x86_64 = "bin/android/libpitaya.x86_64.so"
+android.x86_32 = "bin/android/libpitaya.x86_32.so"
+ios = "bin/ios/pitaya.xcframework"
+macos = "bin/macos/libpitaya.dylib"
+linux.x86_64 = "bin/linux/libpitaya.x86_64.so"
+linux.arm64 = "bin/linux/libpitaya.arm64.so"
+windows.x86_64 = "bin/windows/libpitaya.x86_64.dll"
+web.threads.wasm32 = "bin/web/libpitaya.wasm"

@@ -90,11 +90,6 @@ static void tr_tcp_on_pkg_handler(pc_pkg_type type, const char* data, size_t len
     pc_assert(type == PC_PKG_HANDSHAKE || type == PC_PKG_HEARBEAT
            || type == PC_PKG_DATA || type == PC_PKG_KICK);
     
-    // Update the last packet that we received from the server,
-    // in order to avoid a heartbeat timeout.
-    pc_lib_log(PC_LOG_DEBUG, "tr_tcp_on_pkg_handler - updating last server packet time");
-    tt->last_server_packet_time = uv_now(&tt->uv_loop);
-
     switch(type) {
         case PC_PKG_HANDSHAKE:
             tcp__on_handshake_resp(tt, data, len);
@@ -164,6 +159,11 @@ int tr_uv_tcp_init(pc_transport_t* trans, pc_client_t* client)
     ret = uv_async_init(&tt->uv_loop, &tt->conn_async, tcp__conn_async_cb);
     pc_assert(!ret);
 
+    tt->lookup = NULL;
+    tt->lookup_async.data = tt;
+    ret = uv_async_init(&tt->uv_loop, &tt->lookup_async, tcp__lookup_async_cb);
+    pc_assert(!ret);
+
     tt->conn_timeout.data = tt;
     tt->reconn_delay_timer.data = tt;
 
@@ -216,7 +216,7 @@ int tr_uv_tcp_init(pc_transport_t* trans, pc_client_t* client)
     pc_assert(!ret);
 
     tt->hb_timer.data = tt;
-    tt->hb_rtt = -1;
+    tt->rtt = -1;
     tt->last_server_packet_time = uv_now(&tt->uv_loop);
 
     pc_pkg_parser_init(&tt->pkg_parser, tr_tcp_on_pkg_handler, tt);
@@ -354,6 +354,14 @@ int tr_uv_tcp_send(pc_transport_t* trans, const char* route, unsigned int seq_nu
 
     wi = NULL;
     pc_mutex_lock(&tt->wq_mutex);
+
+    if (tt->state == TR_UV_TCP_NOT_CONN) {
+        /* The connection ended while this message was encoded. In a queue it would wait for ever. */
+        pc_mutex_unlock(&tt->wq_mutex);
+        pc_lib_free(pkg_buf.base);
+        return PC_RC_INVALID_STATE;
+    }
+
     for (i = 0; i < TR_UV_PRE_ALLOC_WI_SLOT_COUNT; ++i) {
         if (PC_PRE_ALLOC_IS_IDLE(tt->pre_wis[i].type)) {
             wi = &tt->pre_wis[i];
@@ -392,6 +400,7 @@ int tr_uv_tcp_send(pc_transport_t* trans, const char* route, unsigned int seq_nu
     wi->req_id = req_id;
     wi->timeout = timeout;
     wi->ts = time(NULL);
+    wi->is_written = false;
 
     pc_lib_log(PC_LOG_DEBUG, "tr_uv_tcp_send - seq num: %u, req_id: %u, length: %lu", seq_num, req_id, wi->buf.len);
     pc_mutex_unlock(&tt->wq_mutex);
@@ -463,7 +472,7 @@ int tr_uv_tcp_quality(pc_transport_t* trans)
 {
     GET_TT;
 
-    return tt->hb_rtt;
+    return tt->rtt;
 }
 
 const char *tr_uv_tcp_serializer(pc_transport_t *trans)

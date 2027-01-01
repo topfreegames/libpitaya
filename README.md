@@ -93,6 +93,10 @@ The binaries for windows will then be located at `_builds/linux/pitaya-linux.so`
 * Note, however, that the chosen options can be changed if you need a different combination. For example, you can easily build statically on linux if you want. Take the Make target as an example.
 
 
+### Building for Godot
+
+The folder [`godot/`](godot/README.md) has libpitaya for Godot, with its own build and its own tests.
+
 ## Tests
 
 # Test requirements

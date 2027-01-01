@@ -20,6 +20,8 @@ set(pitaya_sources
     src/tr/uv/pr_msg_json.c
     src/tr/uv/pr_msg.c
     src/tr/uv/pr_pkg.c
+    src/tr/uv/tr_uv_lookup.c
+    src/tr/uv/tr_uv_rtt.c
     src/tr/uv/tr_uv_tcp_aux.c
     src/tr/uv/tr_uv_tcp_i.c
     src/tr/uv/tr_uv_tcp.c
@@ -42,6 +44,8 @@ set(pitaya_headers
     src/tr/uv/pr_gzip.h
     src/tr/uv/pr_msg.h
     src/tr/uv/pr_pkg.h
+    src/tr/uv/tr_uv_lookup.h
+    src/tr/uv/tr_uv_rtt.h
     src/tr/uv/tr_uv_tcp_aux.h
     src/tr/uv/tr_uv_tcp_i.h
     src/tr/uv/tr_uv_tcp.h
@@ -222,7 +226,9 @@ if(NOT IOS AND NOT ANDROID AND NOT BUILD_MACOS_BUNDLE)
         # Sources
         test/main.c
         test/test_compression.c
+        test/test_connection.c
         test/test_kick.c
+        test/test_malformed_message.c
         test/test_notify.c
         test/test_pc_client.c
         test/test_protobuf.c
@@ -277,7 +283,7 @@ if(NOT IOS AND NOT ANDROID AND NOT BUILD_MACOS_BUNDLE)
           src
           deps/munit
           deps/nanopb-0.4.8 test)
-    target_link_libraries(pitaya_tests PUBLIC pitaya Threads::Threads)
+    target_link_libraries(pitaya_tests PUBLIC pitaya Threads::Threads ${CMAKE_DL_LIBS})
 
     add_custom_command(
       TARGET

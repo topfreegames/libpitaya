@@ -34,11 +34,13 @@ int pr_decompress(unsigned char** output,
     }
 
     *output = NULL;
+    *output_size = 0;
 
     inflate_s.next_in = (Bytef *)data;
     inflate_s.avail_in = (unsigned int)size;
 
     size_t size_uncompressed = 0;
+    int ret;
     do
     {
         size_t resize_to = size_uncompressed + 2 * size;
@@ -54,18 +56,22 @@ int pr_decompress(unsigned char** output,
 
         inflate_s.avail_out = (unsigned int)(2 * size);
         inflate_s.next_out = (Bytef *)(*output + size_uncompressed);
-        int ret = inflate(&inflate_s, Z_FINISH);
+        ret = inflate(&inflate_s, Z_FINISH);
         if (ret != Z_STREAM_END && ret != Z_OK && ret != Z_BUF_ERROR)
         {
             char * error_msg = inflate_s.msg;
             printf("error decompressing: %s\n", error_msg);
-            return inflateEnd(&inflate_s);
+            // NOTE: inflateEnd returns Z_OK here, therefore its result does not tell that the data is broken.
+            inflateEnd(&inflate_s);
+            return Z_DATA_ERROR;
         }
         
         size_uncompressed += (2 * size - inflate_s.avail_out);
         *output_size = size_uncompressed;
     } while (inflate_s.avail_out == 0);
-    return inflateEnd(&inflate_s);
+    inflateEnd(&inflate_s);
+    // Without Z_STREAM_END, the end of the data is missing.
+    return ret == Z_STREAM_END ? Z_OK : Z_DATA_ERROR;
 }
 
 #define CHUNK 64

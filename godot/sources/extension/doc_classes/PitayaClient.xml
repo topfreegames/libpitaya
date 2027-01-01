@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PitayaClient" inherits="RefCounted" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		A connection to a Pitaya server.
+	</brief_description>
+	<description>
+		This class gives libpitaya to a game, with the names of its client for Unity. It adds no rule to it.
+		[codeblock]
+		var client := PitayaClient.new()
+
+		func _ready():
+			client.network_state_changed.connect(_on_network_state_changed)
+			client.on_route("room.chat", func(body): print(body.get_string_from_utf8()))
+			client.connect_to_host("localhost", 3251)
+
+		func _on_network_state_changed(state, error):
+			match state:
+				PitayaClient.NETWORK_STATE_CONNECTED:
+					client.request("room.join", "{}".to_utf8_buffer(), _on_joined, _on_error, 15)
+				PitayaClient.NETWORK_STATE_FAIL_TO_CONNECT, PitayaClient.NETWORK_STATE_DISCONNECTED:
+					if error:
+						print(error.error, ": ", error.description)
+
+		func _on_joined(body):
+			print(body.get_string_from_utf8())
+
+		func _on_error(error):
+			print(error.code, ": ", error.msg)
+		[/codeblock]
+		libpitaya works on a thread of its own. What it tells waits for [method poll], which [member auto_poll] calls in each frame. Use one object on one thread only.
+		The options are for the time before the first [method connect_to_host]: libpitaya reads them one time. To change one, make a new object.
+		To close the connection, call [method disconnect_from_host], or let the last reference to the object go. Then no more signals come. Both do not wait for the network.
+		On the web, [method connect_to_host] fails: a page cannot open a connection of this kind.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_pinned_public_key_from_certificate_file" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Does [method add_pinned_public_key_from_certificate_string] with the text of a file. The path can start with [code]res://[/code].
+			</description>
+		</method>
+		<method name="add_pinned_public_key_from_certificate_string" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="certificate" type="String" />
+			<description>
+				Adds the public key of a certificate in the PEM format to the list of pinned keys, and starts the check of it. With the check, a client connects only to a server with a key of the list. The list is for all clients of the app, and has at most 10 keys.
+			</description>
+		</method>
+		<method name="clear_all_callbacks">
+			<return type="void" />
+			<description>
+				Forgets the actions of all requests with no answer. libpitaya still sends the requests, and their answers go nowhere.
+			</description>
+		</method>
+		<method name="clear_pinned_public_keys" qualifiers="static">
+			<return type="void" />
+			<description>
+				Removes all pinned keys. The check of them stays on: see [method skip_key_pin_check].
+			</description>
+		</method>
+		<method name="connect_to_host">
+			<return type="int" enum="Error" />
+			<param index="0" name="host" type="String" />
+			<param index="1" name="port" type="int" />
+			<param index="2" name="handshake_opts" type="Dictionary" default="{}" />
+			<description>
+				Starts to connect. [param handshake_opts] goes to the server as [code]user[/code] in the handshake. [signal network_state_changed] gives the result. [constant OK] tells only that libpitaya started.
+			</description>
+		</method>
+		<method name="disconnect_from_host">
+			<return type="void" />
+			<description>
+				Ends the connection. [signal network_state_changed] tells the end with [constant NETWORK_STATE_DISCONNECTED] and no error. Each request with no answer fails with [code]PC_RC_RESET[/code]. After it, [method connect_to_host] can start a new connection.
+			</description>
+		</method>
+		<method name="get_lib_version" qualifiers="static">
+			<return type="String" />
+			<description>
+				Returns the version of libpitaya, which is the one of this package. The handshake tells it to the server.
+			</description>
+		</method>
+		<method name="notify">
+			<return type="void" />
+			<param index="0" name="route" type="String" />
+			<param index="1" name="msg" type="PackedByteArray" />
+			<param index="2" name="timeout" type="int" default="-1" />
+			<description>
+				Sends a message that gets no answer. [param timeout] is the time in seconds until the message must be in the network, and [code]-1[/code] is no limit. [signal notify_failed] tells an error.
+			</description>
+		</method>
+		<method name="off_route">
+			<return type="void" />
+			<param index="0" name="route" type="String" />
+			<description>
+				Removes all actions of a route.
+			</description>
+		</method>
+		<method name="on_route">
+			<return type="void" />
+			<param index="0" name="route" type="String" />
+			<param index="1" name="action" type="Callable" />
+			<description>
+				Calls [param action] with the body, a [PackedByteArray], of each message that the server sends to [param route]. A route can have more than one action.
+				[b]Note:[/b] A message whose route has no action when it comes is lost, with no line in the log. libpitaya gives no message with an empty body.
+			</description>
+		</method>
+		<method name="poll">
+			<return type="void" />
+			<description>
+				Gives all that libpitaya told since the last call: answers, messages of the server, and signals. [member auto_poll] does this call. With [member auto_poll] off, the game calls it, and its functions run on the thread of this call.
+			</description>
+		</method>
+		<method name="remove_all_on_route_events">
+			<return type="void" />
+			<description>
+				Removes all actions of all routes.
+			</description>
+		</method>
+		<method name="request">
+			<return type="void" />
+			<param index="0" name="route" type="String" />
+			<param index="1" name="msg" type="PackedByteArray" />
+			<param index="2" name="action" type="Callable" />
+			<param index="3" name="error_action" type="Callable" default="Callable()" />
+			<param index="4" name="timeout" type="int" default="-1" />
+			<description>
+				Sends a message, and calls [param action] with the body of the answer, a [PackedByteArray], or [param error_action] with a [PitayaError]. [param timeout] is the time in seconds for the answer, and [code]-1[/code] is no limit. libpitaya looks at the times each 2 seconds, so the error can be that late.
+				The serializer of the server tells the format of the two bodies: see [member serializer].
+			</description>
+		</method>
+		<method name="set_certificate_path">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="folder" type="String" default="&quot;&quot;" />
+			<description>
+				Tells libpitaya which certificates to trust, and sets [member enable_tls]. [param path] is a file in the PEM format with one certificate or more, and can start with [code]res://[/code]. [param folder] is a folder of the system in the format of OpenSSL, with one file for each certificate. One of the two can be empty.
+				The trust is for all clients of the app, and a second call adds to it.
+				[b]Note:[/b] libpitaya does not look at the name of the host in the certificate of the server. Trust only a certificate of your own servers, or pin the key with [method add_pinned_public_key_from_certificate_file].
+			</description>
+		</method>
+		<method name="set_log_function" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="function" type="Callable" />
+			<description>
+				Gives each line of the log of libpitaya to [param function], with a [enum LogLevel] and a [String]. [method poll] calls it. With no function, the lines go to the output of Godot, and the errors of libpitaya are errors of Godot.
+			</description>
+		</method>
+		<method name="set_log_level" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="level" type="int" enum="PitayaClient.LogLevel" />
+			<description>
+				Sets the lowest level of the lines that libpitaya writes. At the start it is [constant LOG_LEVEL_DISABLE].
+				[b]Note:[/b] with [constant LOG_LEVEL_DEBUG] and [constant LOG_LEVEL_INFO], the lines can have the address of the server and the routes.
+			</description>
+		</method>
+		<method name="skip_key_pin_check" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="should_skip" type="bool" />
+			<description>
+				Stops or starts the check of the pinned keys, for all clients of the app. It is off at the start, and adding a key starts it.
+			</description>
+		</method>
+		<method name="update_client_info" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="platform" type="String" />
+			<param index="1" name="build_number" type="String" />
+			<param index="2" name="version" type="String" />
+			<description>
+				Changes what each next handshake tells about the app. At the start, the platform is [code]android[/code], [code]ios[/code], [code]mac[/code], [code]linux[/code] or [code]windows[/code]. On a phone, the other two are the ones of the app. On a computer, the build number is [code]1[/code] and the version is the setting [code]application/config/version[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_poll" type="bool" setter="set_auto_poll" getter="is_auto_poll" default="true">
+			If [code]true[/code], the [SceneTree] calls [method poll] in each frame, also while the game is paused. Set it to [code]false[/code] to use the object on a thread of your own, or with no [SceneTree].
+		</member>
+		<member name="connection_timeout" type="int" setter="set_connection_timeout" getter="get_connection_timeout" default="30">
+			The time in seconds for a connection: the search for the address of the host, TCP, TLS and the handshake. [code]-1[/code] is no limit.
+		</member>
+		<member name="disable_compression" type="bool" setter="set_disable_compression" getter="is_compression_disabled" default="false">
+			If [code]true[/code], libpitaya sends each body as it is. If [code]false[/code], it compresses a body when this makes it smaller.
+		</member>
+		<member name="enable_reconnect" type="bool" setter="set_enable_reconnect" getter="is_reconnect_enabled" default="false">
+			If [code]true[/code], libpitaya connects again by itself after it lost the connection or could not connect. It waits [member reconnect_delay] before.
+		</member>
+		<member name="enable_tls" type="bool" setter="set_enable_tls" getter="is_tls_enabled" default="false">
+			If [code]true[/code], the connection uses TLS. It needs a certificate: [method set_certificate_path].
+		</member>
+		<member name="quality" type="int" setter="" getter="get_quality" default="-1">
+			The time in milliseconds for data to the server and back, as the system measures it for this connection. It changes with each heartbeat of the server.
+			It is [code]-1[/code] with no connection, and on a system that does not tell it: Windows before Windows 10 version 1703.
+		</member>
+		<member name="reconnect_delay" type="int" setter="set_reconnect_delay" getter="get_reconnect_delay" default="2">
+			The time in seconds before the first new try of [member enable_reconnect].
+		</member>
+		<member name="reconnect_delay_max" type="int" setter="set_reconnect_delay_max" getter="get_reconnect_delay_max" default="30">
+			The longest time in seconds between two tries of [member enable_reconnect].
+		</member>
+		<member name="reconnect_exponential_backoff" type="bool" setter="set_reconnect_exponential_backoff" getter="is_reconnect_exponential_backoff" default="true">
+			If [code]true[/code], the time between two tries is two times longer after each try. If [code]false[/code], [member reconnect_delay] is added to it after each try.
+		</member>
+		<member name="reconnect_max_retry" type="int" setter="set_reconnect_max_retry" getter="get_reconnect_max_retry" default="-1">
+			The number of tries of [member enable_reconnect]. [code]-1[/code] is no limit.
+		</member>
+		<member name="serializer" type="String" setter="" getter="get_serializer" default="&quot;&quot;">
+			The format of the bodies that the server told in the handshake: [code]json[/code] or [code]protobuf[/code]. Empty before the first connection.
+		</member>
+		<member name="state" type="int" setter="" getter="get_state" enum="PitayaClient.State" default="0">
+			The state of libpitaya now. It can be ahead of [signal network_state_changed], which waits for [method poll].
+		</member>
+	</members>
+	<signals>
+		<signal name="network_state_changed">
+			<param index="0" name="state" type="int" enum="PitayaClient.NetworkState" />
+			<param index="1" name="error" type="PitayaNetworkError" />
+			<description>
+				The connection changed. [param error] is [code]null[/code] when nothing failed.
+			</description>
+		</signal>
+		<signal name="notify_failed">
+			<param index="0" name="route" type="String" />
+			<param index="1" name="error" type="PitayaError" />
+			<description>
+				libpitaya could not send a message of [method notify].
+			</description>
+		</signal>
+		<signal name="reconnect_failed">
+			<param index="0" name="error" type="PitayaNetworkError" />
+			<description>
+				libpitaya ended its tries to connect again: see [member reconnect_max_retry].
+			</description>
+		</signal>
+		<signal name="reconnect_started">
+			<description>
+				libpitaya starts a try to connect again: see [member enable_reconnect].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STATE_INITED" value="0" enum="State">
+			There is no connection.
+		</constant>
+		<constant name="STATE_CONNECTING" value="1" enum="State">
+			libpitaya connects.
+		</constant>
+		<constant name="STATE_CONNECTED" value="2" enum="State">
+			The handshake ended, and the client can send.
+		</constant>
+		<constant name="STATE_DISCONNECTING" value="3" enum="State">
+			The connection ends.
+		</constant>
+		<constant name="STATE_UNKNOWN" value="4" enum="State">
+			libpitaya has no client.
+		</constant>
+		<constant name="NETWORK_STATE_CLOSED" value="0" enum="NetworkState">
+			A name of the client for Unity. No signal has it.
+		</constant>
+		<constant name="NETWORK_STATE_CONNECTING" value="1" enum="NetworkState">
+			A name of the client for Unity. No signal has it.
+		</constant>
+		<constant name="NETWORK_STATE_FAIL_TO_CONNECT" value="2" enum="NetworkState">
+			The client could not connect. There is an error.
+		</constant>
+		<constant name="NETWORK_STATE_CONNECTED" value="3" enum="NetworkState">
+			The handshake ended, and the client can send.
+		</constant>
+		<constant name="NETWORK_STATE_DISCONNECTED" value="4" enum="NetworkState">
+			The connection ended. There is an error when libpitaya lost it, and none after [method disconnect_from_host] or [constant NETWORK_STATE_KICKED].
+		</constant>
+		<constant name="NETWORK_STATE_TIMEOUT" value="5" enum="NetworkState">
+			A name of the client for Unity. No signal has it.
+		</constant>
+		<constant name="NETWORK_STATE_ERROR" value="6" enum="NetworkState">
+			libpitaya got data that it cannot read. There is an error. Call [method disconnect_from_host] before you connect again.
+		</constant>
+		<constant name="NETWORK_STATE_KICKED" value="7" enum="NetworkState">
+			The server removed the client. [constant NETWORK_STATE_DISCONNECTED] comes after it.
+		</constant>
+		<constant name="LOG_LEVEL_DEBUG" value="0" enum="LogLevel">
+			All lines.
+		</constant>
+		<constant name="LOG_LEVEL_INFO" value="1" enum="LogLevel">
+			What libpitaya does.
+		</constant>
+		<constant name="LOG_LEVEL_WARN" value="2" enum="LogLevel">
+			What can be a problem.
+		</constant>
+		<constant name="LOG_LEVEL_ERROR" value="3" enum="LogLevel">
+			Only errors.
+		</constant>
+		<constant name="LOG_LEVEL_DISABLE" value="4" enum="LogLevel">
+			No line.
+		</constant>
+	</constants>
+</class>
