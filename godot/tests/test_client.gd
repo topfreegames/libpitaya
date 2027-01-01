@@ -242,10 +242,24 @@ func _test_ends() -> void:
 	_server.drop()
 	await _wait_for(2)
 	_check("lost", _told, [["network", PitayaClient.NETWORK_STATE_DISCONNECTED, "Read Error Or Close"], ["error", "PC_RC_RESET", "Internal Pitaya error", {}]])
-	await _connect(client)
-	_server.send(Server.Packet.DATA, PackedByteArray([7 << 1, 0]))
-	await _wait_for(1)
-	_check("a message that nobody can read", _told, [["network", PitayaClient.NETWORK_STATE_ERROR, "Decode Error"]])
+
+
+func _test_broken_messages() -> void:
+	const PUSH := Server.Type.PUSH << 1
+	var messages := {
+		"a type that is not there": PackedByteArray([7 << 1, 0]),
+		"a body that is not compressed": PackedByteArray([PUSH | Server.COMPRESSED, 1, 0x61, 1, 2, 3]),
+		"the number of a route": PackedByteArray([PUSH | 1, 0, 7, 1]),
+		"a route longer than the message": PackedByteArray([PUSH, 9, 0x61, 0x62]),
+	}
+	for name_of_message: String in messages:
+		_start_server()
+		var client := _new_client()
+		await _connect(client)
+		_server.send(Server.Packet.DATA, messages[name_of_message])
+		await _wait_for(1)
+		_check(name_of_message, _told, [["network", PitayaClient.NETWORK_STATE_ERROR, "Decode Error"]])
+		_server.stop()
 
 
 func _test_send_after_the_end() -> void:
@@ -396,7 +410,12 @@ func _test_pinned_key() -> void:
 	_check("no certificate", PitayaClient.add_pinned_public_key_from_certificate_string("text"), FAILED)
 	_check("the key of the server", PitayaClient.add_pinned_public_key_from_certificate_file(CERTIFICATE), OK)
 	await _connect(_new_client(true))
+	_server.drop()
 	PitayaClient.clear_pinned_public_keys()
+	var client := _new_client(true)
+	client.connect_to_host("127.0.0.1", _server.port)
+	await _wait_for(1)
+	_check("a key that is not in the list", _told[0][1], PitayaClient.NETWORK_STATE_FAIL_TO_CONNECT)
 	PitayaClient.skip_key_pin_check(true)
 
 

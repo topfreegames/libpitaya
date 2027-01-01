@@ -95,7 +95,8 @@ build_android() {
 build_ios() {
 	sdk=$1 target=arm64-apple-ios$MIN_IOS$2 suffix=$3
 	shift 3
-	CC="$(xcrun --sdk "$sdk" -f clang) -target $target -isysroot $(xcrun --sdk "$sdk" --show-sdk-path)" build_openssl "$sdk" darwin64-arm64-cc
+	# -fno-common: OpenSSL has a variable with no value, and the link below cannot hide the name of such a one.
+	CC="$(xcrun --sdk "$sdk" -f clang) -target $target -isysroot $(xcrun --sdk "$sdk" --show-sdk-path) -fno-common" build_openssl "$sdk" darwin64-arm64-cc
 	build_c "$sdk" "$sdk" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS
 	folder=$PWD/build/$sdk
 	mkdir -p "$folder"

@@ -145,16 +145,24 @@ def android() -> None:
     os.environ.update(GODOT_ANDROID_KEYSTORE_RELEASE_PATH=str(key), GODOT_ANDROID_KEYSTORE_RELEASE_USER="test", GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="for-a-test")
     app = RUN / "android.apk"
     app.unlink(missing_ok=True)
-    settings = RUN / "home" / ("Library/Application Support/Godot" if sys.platform == "darwin" else ".config/godot") / "editor_settings-4.tres"
+    version = ".".join((pathlib.Path(os.environ["TEMPLATES"]) / "version.txt").read_text().split(".")[:2])
+    settings = RUN / "home" / ("Library/Application Support/Godot" if sys.platform == "darwin" else ".config/godot") / f"editor_settings-{version}.tres"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
                         f'export/android/java_sdk_path = {json.dumps(os.environ["JAVA_HOME"])}\nexport/android/android_sdk_path = {json.dumps(os.environ["ANDROID_HOME"])}\n')
+    # The templates of a fork of Godot can have fewer processors.
+    with zipfile.ZipFile(pathlib.Path(os.environ["TEMPLATES"]) / "android_release.apk") as files:
+        processors = {name.split("/")[1] for name in files.namelist() if name.endswith("/libgodot_android.so")}
+    presets = (folder / "export_presets.cfg").read_text()
+    for processor in PROCESSORS.keys() - processors:
+        presets = presets.replace(f"architectures/{processor}=true", f"architectures/{processor}=false")
+    (folder / "export_presets.cfg").write_text(presets)
     output = godot("--export-release", "Android", str(app), project=folder)
     assert app.is_file(), output
     with zipfile.ZipFile(app) as files:
         libraries = {name: files.read(name) for name in files.namelist() if "libpitaya" in name}
-    assert set(libraries) == {f"lib/{processor}/libpitaya.{name}.so" for processor, name in PROCESSORS.items()}, sorted(libraries)
-    for processor in ("arm64-v8a", "x86_64"):
+    assert set(libraries) == {f"lib/{processor}/libpitaya.{PROCESSORS[processor]}.so" for processor in processors}, sorted(libraries)
+    for processor in processors & {"arm64-v8a", "x86_64"}:
         data = libraries[f"lib/{processor}/libpitaya.{PROCESSORS[processor]}.so"]
         # An ELF file of 64 bits: the table of its segments, with the type (1: to load) and the alignment of each one.
         start, size, count = int.from_bytes(data[32:40], "little"), int.from_bytes(data[54:56], "little"), int.from_bytes(data[56:58], "little")
@@ -171,7 +179,7 @@ def ios() -> None:
     for sdk in ("iphonesimulator", "iphoneos"):
         # Not in the folder of the Xcode project, which searches all its subfolders for frameworks.
         code, output = run("xcodebuild", "-project", "game.xcodeproj", "-scheme", "game", "-sdk", sdk, "-configuration", "Release", "-derivedDataPath",
-                           str(folder / "build"), "-quiet", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "build", limit=BUILD_LIMIT_SECONDS, cwd=folder / "app")
+                           str(folder / "build"), "-quiet", "-jobs", os.environ.get("JOBS", str(os.cpu_count())), "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "build", limit=BUILD_LIMIT_SECONDS, cwd=folder / "app")
         assert code == 0, output[-8000:]
     shutil.rmtree(RUN / "ios", ignore_errors=True)
     shutil.copytree(folder / "build/Build/Products/Release-iphoneos/game.app", RUN / "ios/game.app", symlinks=True)
