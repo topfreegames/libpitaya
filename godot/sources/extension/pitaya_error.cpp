@@ -107,9 +107,11 @@ Ref<PitayaError> PitayaError::decode(const PackedByteArray &p_body, bool p_is_js
 	// The name of the library, if nobody can read the body.
 	Ref<PitayaError> error = create("PC_RC_SERVER_ERROR", "", false);
 	if (p_is_json) {
-		const Variant value = JSON::parse_string(p_body.get_string_from_utf8());
-		if (value.get_type() == Variant::DICTIONARY) {
-			const Dictionary from = value;
+		// Not JSON::parse_string(): it writes a word of a broken body into the log.
+		Ref<JSON> json;
+		json.instantiate();
+		if (json->parse(p_body.get_string_from_utf8()) == OK && json->get_data().get_type() == Variant::DICTIONARY) {
+			const Dictionary from = json->get_data();
 			error->code = from.get("code", "");
 			error->msg = from.get("msg", "");
 			const Variant metadata = from.get("metadata", Variant());

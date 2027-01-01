@@ -72,6 +72,12 @@ def repository_files() -> dict[pathlib.Path, bytes]:
     return {path: path.read_bytes() for path in ROOT.rglob("*") if path.is_file() and not others.intersection(path.relative_to(ROOT).parts)}
 
 
+def client() -> None:
+    """The log has no part of a message of the server."""
+    output = godot("res://tests/test_client.tscn")
+    assert "private_word" not in output, output
+
+
 def example() -> None:
     """The example connects to its own server."""
     output = godot("--quit-after", "300")
@@ -261,7 +267,7 @@ def web() -> None:
 STEPS = {
     "import": import_project,
     "scripts": lambda: godot("res://tests/test_scripts.tscn"),
-    "client": lambda: godot("res://tests/test_client.tscn"),
+    "client": client,
     "example": example,
     "help": help_of_the_editor,
     "all_of_libpitaya": all_of_libpitaya,

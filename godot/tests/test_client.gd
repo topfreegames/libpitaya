@@ -142,13 +142,17 @@ func _test_error_of_the_server() -> void:
 		_server.handshake["sys"]["serializer"] = serializer
 		_server.errors["room.join"] = bodies[serializer]
 		_server.errors["room.broken"] = PackedByteArray([0xFF, 0xFF])
+		# run_tests.py looks for this word in the log.
+		_server.errors["room.text"] = "private_word".to_utf8_buffer()
 		var client := _new_client()
 		await _connect(client)
 		_check("the serializer", client.serializer, serializer)
 		client.request("room.join", PackedByteArray(), _on_answer, _on_error)
 		client.request("room.broken", PackedByteArray(), _on_answer, _on_error)
-		await _wait_for(2)
-		_check(serializer, _told, [["error", "GAME-1", "no", {"level": "3"}], ["error", "PC_RC_SERVER_ERROR", "", {}]])
+		client.request("room.text", PackedByteArray(), _on_answer, _on_error)
+		await _wait_for(3)
+		var unreadable := ["error", "PC_RC_SERVER_ERROR", "", {}]
+		_check(serializer, _told, [["error", "GAME-1", "no", {"level": "3"}], unreadable, unreadable])
 		_server.stop()
 		_told.clear()
 
@@ -177,6 +181,10 @@ func _test_requests_with_no_answer() -> void:
 	client.clear_all_callbacks()
 	await _wait(4.0)
 	_check("no callback after clear_all_callbacks()", _told, [])
+	client.request("room.join", PackedByteArray(), _on_answer, _on_error)
+	client = null
+	await _wait(0.3)
+	_check("no callback from an object that is not there", _told, [])
 
 
 func _test_notify() -> void:
