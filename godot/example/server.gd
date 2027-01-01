@@ -54,8 +54,10 @@ func drop() -> void:
 
 
 func poll() -> void:
-	if _tcp != null and _tcp.poll() == OK and _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-		drop()
+	if _tcp != null:
+		_tcp.poll()
+		if _tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			drop()
 	if _tcp == null:
 		if not _listener.is_connection_available():
 			return

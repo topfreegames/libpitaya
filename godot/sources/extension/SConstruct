@@ -16,7 +16,7 @@ elif platform != "ios":
     env.Append(LIBS=[File(f"{c_libraries}/libpitaya.a"), File(f"{c_libraries}/libuv/libuv_a.a"), File(f"{openssl}/libssl.a"), File(f"{openssl}/libcrypto.a")])
 
 if platform in ["linux", "android"]:
-    # Our OpenSSL stays inside of this library: a game can have a second one. nodelete: a thread that closes a connection can live longer than the engine.
+    # Our OpenSSL stays inside of this library: a game can have a second one. nodelete: see stay_in_memory() in library.cpp.
     env.Append(LINKFLAGS=["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,nodelete"])
 if platform == "android":
     # Not the libc++_shared.so of the app: a different package can bring one of a different version.

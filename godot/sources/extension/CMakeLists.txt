@@ -17,7 +17,10 @@ configure_file(${ROOT}/deps/zlib/zconf.h.included zconf.h COPYONLY)
 
 add_library(pitaya STATIC ${sources})
 target_include_directories(pitaya PRIVATE ${PITAYA_INCLUDE} ${ROOT}/src ${ROOT}/deps/zlib ${CMAKE_CURRENT_BINARY_DIR} ${OPENSSL_INCLUDE})
-if(NOT WIN32)
+if(WIN32)
+  # As in libuv: without it, the headers of an old MinGW are the ones for Windows XP.
+  target_compile_definitions(pitaya PRIVATE _WIN32_WINNT=0x0602)
+else()
   # Without it, zutil.h takes an Apple system for one with no fdopen().
   target_compile_definitions(pitaya PRIVATE HAVE_UNISTD_H)
 endif()

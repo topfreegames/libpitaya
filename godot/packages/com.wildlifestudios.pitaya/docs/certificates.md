@@ -25,6 +25,3 @@ With one key or more, a connection with TLS is good only if the server has one o
 next key of the server before the server changes to it: an old app cannot connect after the change without it.
 
 `skip_key_pin_check(true)` stops the check. After `clear_pinned_public_keys()` the check is still on, and no server is good.
-
-**Known defect:** libpitaya can accept a server with a different key if its first answer comes very early
-([#112](https://github.com/topfreegames/libpitaya/issues/112)). The check of the certificate itself is not affected.

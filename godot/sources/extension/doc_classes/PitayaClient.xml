@@ -29,7 +29,7 @@
 		[/codeblock]
 		libpitaya works on a thread of its own. What it tells waits for [method poll], which [member auto_poll] calls in each frame. Use one object on one thread only.
 		The options are for the time before the first [method connect_to_host]: libpitaya reads them one time. To change one, make a new object.
-		To close the connection, call [method disconnect_from_host], or let the last reference to the object go. The object does not wait for the network: the close goes on without it, with no more signals.
+		To close the connection, call [method disconnect_from_host], or let the last reference to the object go. Then no more signals come. Both do not wait for the network.
 		On the web, [method connect_to_host] fails: a page cannot open a connection of this kind.
 	</description>
 	<tutorials>
@@ -178,7 +178,7 @@
 			If [code]true[/code], the [SceneTree] calls [method poll] in each frame, also while the game is paused. Set it to [code]false[/code] to use the object on a thread of your own, or with no [SceneTree].
 		</member>
 		<member name="connection_timeout" type="int" setter="set_connection_timeout" getter="get_connection_timeout" default="30">
-			The time in seconds for a connection: TCP, TLS and the handshake. [code]-1[/code] is no limit. The search for the address of the host comes before it, and has the limit of the system.
+			The time in seconds for a connection: the search for the address of the host, TCP, TLS and the handshake. [code]-1[/code] is no limit.
 		</member>
 		<member name="disable_compression" type="bool" setter="set_disable_compression" getter="is_compression_disabled" default="false">
 			If [code]true[/code], libpitaya sends each body as it is. If [code]false[/code], it compresses a body when this makes it smaller.
@@ -190,8 +190,8 @@
 			If [code]true[/code], the connection uses TLS. It needs a certificate: [method set_certificate_path].
 		</member>
 		<member name="quality" type="int" setter="" getter="get_quality" default="-1">
-			The number that libpitaya gives for the quality of the connection: [code]-1[/code] before the first heartbeat of the server.
-			[b]Note:[/b] do not show it to a player. It should be the time of a heartbeat to the server and back, but libpitaya counts from the start of the system.
+			The time in milliseconds for data to the server and back, as the system measures it for this connection. It changes with each heartbeat of the server.
+			It is [code]-1[/code] with no connection, and on a system that does not tell it: Windows before Windows 10 version 1703.
 		</member>
 		<member name="reconnect_delay" type="int" setter="set_reconnect_delay" getter="get_reconnect_delay" default="2">
 			The time in seconds before the first new try of [member enable_reconnect].

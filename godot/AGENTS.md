@@ -25,10 +25,9 @@ The `bin/` of the package is not in Git: `build.sh` writes it.
 
 ## What must stay true
 
-- **Two things are not in the client for Unity**, because Godot needs them: the object does not wait when it goes away (`PitayaClient::~PitayaClient`), and a write
-  to a closed connection does not end an app on Linux (`NoPipeSignal`).
+- **One thing is not in the client for Unity**: a write to a connection that the server closed does not end an app on Linux (`NoPipeSignal`).
 - **No function of Godot runs on the thread of libpitaya.** Its callbacks write plain C++ into `Queue`. A function of the game runs only in `poll()`.
-- **`Queue` lives until the thread of libpitaya ends**, which can be after the object and after the engine.
+- **The library stays in the memory** after the engine (`stay_in_memory`): a search for an address can end later than all other things.
 - **libpitaya does not use its polling mode** (`enable_polling`): in it, each answer comes as an error.
 - **All of `pitaya.h` is in the class**, or in `NOT_IN_THE_CLASS` of `run_tests.py` with a reason (the step `all_of_libpitaya`).
 - **No name of OpenSSL, libuv or zlib is visible outside of the library**: an app can have a second copy of them. On iOS, where the library is static, `build.sh` checks

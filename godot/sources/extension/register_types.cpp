@@ -16,7 +16,6 @@ static void initialize(ModuleInitializationLevel p_level) {
 
 static void uninitialize(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		PitayaClient::stop();
 		library::stop();
 	}
 }

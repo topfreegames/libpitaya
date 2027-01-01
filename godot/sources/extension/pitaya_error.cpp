@@ -94,17 +94,18 @@ bool read_texts(Fields p_fields, String &r_first, String &r_second, Dictionary *
 
 } // namespace
 
-Ref<PitayaError> PitayaError::create(const String &p_code, const String &p_msg) {
+Ref<PitayaError> PitayaError::create(const String &p_code, const String &p_msg, bool p_not_sent) {
 	Ref<PitayaError> error;
 	error.instantiate();
 	error->code = p_code;
 	error->msg = p_msg;
+	error->not_sent = p_not_sent;
 	return error;
 }
 
 Ref<PitayaError> PitayaError::decode(const PackedByteArray &p_body, bool p_is_json) {
 	// The name of the library, if nobody can read the body.
-	Ref<PitayaError> error = create("PC_RC_SERVER_ERROR", "");
+	Ref<PitayaError> error = create("PC_RC_SERVER_ERROR", "", false);
 	if (p_is_json) {
 		const Variant value = JSON::parse_string(p_body.get_string_from_utf8());
 		if (value.get_type() == Variant::DICTIONARY) {
@@ -126,9 +127,11 @@ void PitayaError::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_code"), &PitayaError::get_code);
 	ClassDB::bind_method(D_METHOD("get_msg"), &PitayaError::get_msg);
 	ClassDB::bind_method(D_METHOD("get_metadata"), &PitayaError::get_metadata);
+	ClassDB::bind_method(D_METHOD("is_not_sent"), &PitayaError::is_not_sent);
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "code"), "", "get_code");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "msg"), "", "get_msg");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "metadata"), "", "get_metadata");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "not_sent"), "", "is_not_sent");
 }
 
 Ref<PitayaNetworkError> PitayaNetworkError::create(const String &p_error, const String &p_description) {

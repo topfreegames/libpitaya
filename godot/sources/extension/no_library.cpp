@@ -51,7 +51,7 @@ int pc_client_state(pc_client_t *) {
 }
 
 int pc_client_conn_quality(pc_client_t *) {
-	return PC_RC_NO_TRANS;
+	return -1;
 }
 
 int pc_binary_request_with_timeout(pc_client_t *, const char *, uint8_t *, int64_t, void *, int, pc_request_success_cb_t, pc_request_error_cb_t) {

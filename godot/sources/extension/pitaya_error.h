@@ -12,18 +12,20 @@ class PitayaError : public godot::RefCounted {
 	godot::String code;
 	godot::String msg;
 	godot::Dictionary metadata;
+	bool not_sent = false;
 
 protected:
 	static void _bind_methods();
 
 public:
-	static godot::Ref<PitayaError> create(const godot::String &p_code, const godot::String &p_msg);
+	static godot::Ref<PitayaError> create(const godot::String &p_code, const godot::String &p_msg, bool p_not_sent);
 	// The error that the server wrote, in the serializer of the connection.
 	static godot::Ref<PitayaError> decode(const godot::PackedByteArray &p_body, bool p_is_json);
 
 	godot::String get_code() const { return code; }
 	godot::String get_msg() const { return msg; }
 	godot::Dictionary get_metadata() const { return metadata; }
+	bool is_not_sent() const { return not_sent; }
 };
 
 // Why the connection failed: the class NetworkError of the client for Unity.

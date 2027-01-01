@@ -51,8 +51,8 @@ private:
 	struct Event;
 	struct Queue;
 
-	// The callbacks of libpitaya write into it, and it lives until the thread of libpitaya ends.
-	std::shared_ptr<Queue> queue;
+	// The callbacks of libpitaya write into it.
+	std::unique_ptr<Queue> queue;
 	uint32_t last_request = 0;
 	std::map<uint32_t, Callbacks> requests;
 	// The name of a route, and an Array with its functions.
@@ -81,8 +81,6 @@ protected:
 public:
 	PitayaClient();
 	~PitayaClient();
-	// Waits for the threads that close a connection, but not for ever.
-	static void stop();
 
 	void set_enable_tls(bool p_enable);
 	bool is_tls_enabled() const { return enable_tls; }

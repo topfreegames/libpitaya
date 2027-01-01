@@ -7,7 +7,7 @@ The names are the same, in the form of Godot. This table has only what a game mu
 | `new PitayaClient(enableReconnect, certificateName, connectionTimeout)` | `PitayaClient.new()`, then `enable_reconnect`, `set_certificate_path()` and `connection_timeout` | A class of a GDExtension has no arguments in `new()` |
 | `Connect(host, port, handshakeOpts)` | `connect_to_host(host, port, handshake_opts)` | `connect()` is a function of each object in Godot. `handshake_opts` is a `Dictionary` |
 | `Disconnect()` | `disconnect_from_host()` | The same for `disconnect()` |
-| `Dispose()` | Nothing, or `client = null` | The connection ends with the last reference, and the game does not wait for it |
+| `Dispose()` | Nothing, or `client = null` | The connection ends with the last reference |
 | `NetWorkStateChangedEvent` | The signal `network_state_changed` | |
 | `PitayaNetWorkState`, `PitayaClientState`, `PitayaLogLevel` | The enums `NetworkState`, `State` and `LogLevel`, with the same numbers | |
 | `Request()`, `Notify()` and `OnRoute()` with a `string`, an `object` or an `IMessage` | `request()`, `notify()` and `on_route()` with a `PackedByteArray` | The game reads and writes the body. `serializer` tells the format |

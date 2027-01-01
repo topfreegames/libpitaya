@@ -17,6 +17,10 @@
 
 #ifdef IOS_ENABLED
 #include <CoreFoundation/CoreFoundation.h>
+#elif defined(MACOS_ENABLED)
+#include <dlfcn.h>
+#elif defined(WINDOWS_ENABLED)
+#include <windows.h>
 #endif
 
 using namespace godot;
@@ -96,10 +100,26 @@ void read_app(String &r_platform, String &r_build_number, String &r_version) {
 	ERR_FAIL_NULL(runtime);
 	Variant context = runtime->call("getApplicationContext");
 	Variant manager = context.call("getPackageManager");
-	const Object *info = manager.call("getPackageInfo", context.call("getPackageName"), 0);
+	// The object lives as long as this Variant.
+	const Variant package = manager.call("getPackageInfo", context.call("getPackageName"), 0);
+	const Object *info = package;
 	ERR_FAIL_NULL(info);
 	r_build_number = String::num_int64(info->get("versionCode"));
 	r_version = info->get("versionName");
+#endif
+}
+
+// A search for an address ends on a thread of its own, also after the client and the engine: so the system keeps this library in the memory. On Android and Linux,
+// the linker does it (SConstruct). On iOS, the library is a part of the app.
+void stay_in_memory() {
+#ifdef MACOS_ENABLED
+	Dl_info info;
+	if (dladdr(&is_started, &info) != 0) {
+		dlopen(info.dli_fname, RTLD_LAZY | RTLD_NODELETE);
+	}
+#elif defined(WINDOWS_ENABLED)
+	HMODULE module;
+	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&is_started), &module);
 #endif
 }
 
@@ -111,6 +131,7 @@ void library::start() {
 		return;
 	}
 	is_started = true;
+	stay_in_memory();
 	String platform;
 	String build_number;
 	String version;

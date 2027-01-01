@@ -45,11 +45,12 @@ For Protocol Buffers, use the library of your game.
 
 - **Send only after `NETWORK_STATE_CONNECTED`.** A message that libpitaya does not take fails with `PC_RC_INVALID_STATE`. The error comes in the next frame.
 - **The times are not exact.** libpitaya looks each 2 seconds for a request whose time ended.
-- **`PC_RC_RESET` does not tell if the server did the work.** The connection ended before the answer, and the server can have the request.
+- **After an error, look at `error.not_sent` before you send again.** If it is `true`, no part of the message left the device. If it is `false`, the server can have the
+  message: for example, the connection ended before the answer (`PC_RC_RESET`).
 - **Set each option before the first `connect_to_host()`.** For a different option, make a new object.
 - **Connect again yourself, or set `enable_reconnect`.** It is off, as in the client for Unity. With it, `reconnect_started` and `reconnect_failed` tell what libpitaya
   does.
-- **The game can let the object go at each time.** It does not wait for the network. In the client for Unity, `Dispose()` waits.
+- **The game can let the object go at each time.** It does not wait for the network.
 - **A message of the server with an empty body does not come.** libpitaya drops it. Let the server send `{}`.
 - **While an app is in the background, its frames stop**, so no function of the game runs. libpitaya can find later that the connection ended.
 

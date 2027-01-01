@@ -11,11 +11,8 @@
 
 #include <pitaya.h>
 
-#include <chrono>
-#include <condition_variable>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -41,6 +38,7 @@ struct PitayaClient::Event {
 	int code = PC_RC_OK;
 	// libpitaya did not take the message: no callback told the error.
 	bool is_refused = false;
+	bool is_not_sent = false;
 	bool is_json = false;
 	// The body of an answer, of a push, or of an error of the server.
 	std::string body;
@@ -77,7 +75,7 @@ struct PitayaClient::Queue {
 
 	static void on_request_error(const pc_request_t *p_request, const pc_error_t *p_error) {
 		pc_client_t *client = pc_request_client(p_request);
-		Event event{ Event::REQUEST_ERROR, number_of(p_request), p_error->code };
+		Event event{ Event::REQUEST_ERROR, number_of(p_request), p_error->code, false, p_error->not_sent };
 		if (p_error->code == PC_RC_SERVER_ERROR) {
 			event.body = copy(&p_error->payload);
 			event.is_json = serializer_of(client) == "json";
@@ -86,7 +84,7 @@ struct PitayaClient::Queue {
 	}
 
 	static void on_notify_error(const pc_notify_t *p_notify, const pc_error_t *p_error) {
-		Event event{ Event::NOTIFY_ERROR, 0, p_error->code };
+		Event event{ Event::NOTIFY_ERROR, 0, p_error->code, false, p_error->not_sent };
 		event.text = pc_notify_route(p_notify);
 		of(pc_notify_client(p_notify)).add(std::move(event));
 	}
@@ -114,11 +112,6 @@ struct PitayaClient::Queue {
 };
 
 namespace {
-
-// How many connections close now, each on a thread of its own. Never destroyed: such a thread can live longer than the engine.
-std::mutex &closing_mutex = *new std::mutex;
-std::condition_variable &closing_changed = *new std::condition_variable;
-int closing = 0;
 
 // A write to a connection that the server closed gives the signal SIGPIPE, which ends the app on Linux. A thread that starts while this object lives does not
 // get it.
@@ -163,28 +156,13 @@ PackedByteArray to_bytes(const std::string &p_body) {
 } // namespace
 
 PitayaClient::PitayaClient() :
-		queue(std::make_shared<Queue>()) {}
+		queue(std::make_unique<Queue>()) {}
 
-// pc_client_cleanup() waits for the thread of libpitaya, which can look for the address of the host for many seconds. So the game does not wait for it.
+// The thread of libpitaya ends in pc_client_cleanup(), so nothing writes into the queue after it.
 PitayaClient::~PitayaClient() {
-	if (queue->client == nullptr) {
-		return;
-	}
-	{
-		std::lock_guard<std::mutex> lock(closing_mutex);
-		closing++;
-	}
-	std::thread([queue = queue] {
+	if (queue->client != nullptr) {
 		pc_client_cleanup(queue->client);
-		std::lock_guard<std::mutex> lock(closing_mutex);
-		closing--;
-		closing_changed.notify_all();
-	}).detach();
-}
-
-void PitayaClient::stop() {
-	std::unique_lock<std::mutex> lock(closing_mutex);
-	closing_changed.wait_for(lock, std::chrono::seconds(1), [] { return closing == 0; });
+	}
 }
 
 // libpitaya reads its options one time, when it makes the client.
@@ -340,7 +318,7 @@ void PitayaClient::request(const String &p_route, const PackedByteArray &p_msg, 
 			: pc_binary_request_with_timeout(queue->client, p_route.utf8().get_data(), const_cast<uint8_t *>(p_msg.ptr()), p_msg.size(),
 					  reinterpret_cast<void *>(uintptr_t(number)), p_timeout, Queue::on_answer, Queue::on_request_error);
 	if (code != PC_RC_OK) {
-		queue->add({ Event::REQUEST_ERROR, number, code, true });
+		queue->add({ Event::REQUEST_ERROR, number, code, true, true });
 	}
 }
 
@@ -351,7 +329,7 @@ void PitayaClient::notify(const String &p_route, const PackedByteArray &p_msg, i
 			? PC_RC_INVALID_STATE
 			: pc_binary_notify_with_timeout(queue->client, route.get_data(), const_cast<uint8_t *>(p_msg.ptr()), p_msg.size(), nullptr, p_timeout, Queue::on_notify_error);
 	if (code != PC_RC_OK) {
-		Event event{ Event::NOTIFY_ERROR, 0, code, true };
+		Event event{ Event::NOTIFY_ERROR, 0, code, true, true };
 		event.text = route.get_data();
 		queue->add(std::move(event));
 	}
@@ -413,13 +391,13 @@ void PitayaClient::deliver(const Event &p_event) {
 			} else if (callbacks.error_action.is_valid()) {
 				callbacks.error_action.call(p_event.code == PC_RC_SERVER_ERROR
 								? PitayaError::decode(to_bytes(p_event.body), p_event.is_json)
-								: PitayaError::create(pc_client_rc_str(p_event.code), p_event.is_refused ? "Failed to send request" : "Internal Pitaya error"));
+								: PitayaError::create(pc_client_rc_str(p_event.code), p_event.is_refused ? "Failed to send request" : "Internal Pitaya error", p_event.is_not_sent));
 			}
 			break;
 		}
 		case Event::NOTIFY_ERROR:
 			emit_signal("notify_failed", String::utf8(p_event.text.c_str()),
-					PitayaError::create(pc_client_rc_str(p_event.code), p_event.is_refused ? "Failed to send notify" : "Internal Pitaya error"));
+					PitayaError::create(pc_client_rc_str(p_event.code), p_event.is_refused ? "Failed to send notify" : "Internal Pitaya error", p_event.is_not_sent));
 			break;
 		case Event::PUSH: {
 			// An action can change the list.

@@ -24,6 +24,9 @@ func _ready() -> void:
 			if _server != null:
 				_server.stop()
 				_server = null
+	# The app ends during a search for an address.
+	var client := _new_client()
+	client.connect_to_host("nobody.invalid", 1)
 	print("%d failures" % _failures)
 	get_tree().quit(mini(_failures, 1))
 
@@ -157,7 +160,7 @@ func _test_requests_with_no_answer() -> void:
 	client.request("room.join", PackedByteArray(), _on_answer, _on_error)
 	_check("no answer in the call itself", _told, [])
 	await _wait_for(1)
-	_check("before the connection", _told, [["error", "PC_RC_INVALID_STATE", "Failed to send request", {}]])
+	_check("before the connection", _told, [["error", "PC_RC_INVALID_STATE", "Failed to send request", {}, "not sent"]])
 	await _connect(client)
 	client.request("room.join", PackedByteArray(), _on_answer, _on_error, 1)
 	await _wait_for(1)
@@ -281,9 +284,12 @@ func _test_quality() -> void:
 	_server.handshake["sys"]["heartbeat"] = 1
 	var client := _new_client()
 	await _connect(client)
-	_check("before a heartbeat", client.quality, -1)
+	_check("after the handshake", client.quality >= 0 and client.quality < 1000, true)
 	await _wait(1.5)
-	_check("after a heartbeat", client.quality != -1, true)
+	_check("after a heartbeat", client.quality >= 0 and client.quality < 1000, true)
+	client.disconnect_from_host()
+	await _wait_for(1)
+	_check("with no connection", client.quality, -1)
 
 
 func _test_no_connection() -> void:
@@ -464,7 +470,7 @@ func _on_answer(body: PackedByteArray) -> void:
 
 
 func _on_error(error: PitayaError) -> void:
-	_told.append(["error", error.code, error.msg, error.metadata])
+	_told.append(["error", error.code, error.msg, error.metadata] + (["not sent"] if error.not_sent else []))
 
 
 func _on_push(body: PackedByteArray, name_of_action: String) -> void:

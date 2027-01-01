@@ -6,7 +6,7 @@
 	<description>
 		The error comes from the server or from libpitaya. The [member code] of libpitaya starts with [code]PC_RC_[/code]:
 		- [code]PC_RC_TIMEOUT[/code]: the time of the message ended. libpitaya looks at the times each 2 seconds.
-		- [code]PC_RC_RESET[/code]: the connection ended before the answer. The server can have the message.
+		- [code]PC_RC_RESET[/code]: the connection ended before the answer. [member not_sent] tells if the server can have the message.
 		- [code]PC_RC_INVALID_STATE[/code]: the client was not connected, so libpitaya did not send the message.
 		- [code]PC_RC_SERVER_ERROR[/code]: the server refused the request, and its error has no code.
 	</description>
@@ -21,6 +21,9 @@
 		</member>
 		<member name="msg" type="String" setter="" getter="get_msg">
 			The text of the server or of libpitaya, in English.
+		</member>
+		<member name="not_sent" type="bool" setter="" getter="is_not_sent">
+			If [code]true[/code], it is certain that no part of the message left this device, so it is safe to send it again. If [code]false[/code], the server can have it, also when no answer came.
 		</member>
 	</members>
 </class>
