@@ -1,7 +1,7 @@
 {
   "name": "com.wildlifestudios.pitaya",
   "displayName": "Pitaya",
-  "version": "4.8.0-alpha.3",
+  "version": "4.8.0-alpha.4",
   "description": "The client of a Pitaya server: libpitaya for a game in Godot, on a phone and on a computer.",
   "keywords": ["godot", "pitaya", "client", "network", "tcp", "tls"],
   "godot": {

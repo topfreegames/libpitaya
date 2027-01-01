@@ -144,15 +144,17 @@ func _test_error_of_the_server() -> void:
 		_server.errors["room.broken"] = PackedByteArray([0xFF, 0xFF])
 		# run_tests.py looks for this word in the log.
 		_server.errors["room.text"] = "private_word".to_utf8_buffer()
+		_server.errors["room.empty"] = PackedByteArray()
 		var client := _new_client()
 		await _connect(client)
 		_check("the serializer", client.serializer, serializer)
 		client.request("room.join", PackedByteArray(), _on_answer, _on_error)
 		client.request("room.broken", PackedByteArray(), _on_answer, _on_error)
 		client.request("room.text", PackedByteArray(), _on_answer, _on_error)
-		await _wait_for(3)
+		client.request("room.empty", PackedByteArray(), _on_answer, _on_error)
+		await _wait_for(4)
 		var unreadable := ["error", "PC_RC_SERVER_ERROR", "", {}]
-		_check(serializer, _told, [["error", "GAME-1", "no", {"level": "3"}], unreadable, unreadable])
+		_check(serializer, _told, [["error", "GAME-1", "no", {"level": "3"}], unreadable, unreadable, unreadable])
 		_server.stop()
 		_told.clear()
 

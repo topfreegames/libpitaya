@@ -2,6 +2,17 @@
 
 The version has the number of the libpitaya that is inside.
 
+## 4.8.0-alpha.4
+
+### Changed
+
+- `docs/start.md` tells more about the order of the events at the end of a connection, a message whose route has no action, a message that the game holds until the connection is ready, and the heartbeat of the server.
+
+### Fixed
+
+- A game that called `disconnect_from_host()` at the moment when its connection became ready could still get `NETWORK_STATE_CONNECTED`. Now it gets only `NETWORK_STATE_DISCONNECTED`. A kick or a lost connection at the same moment gives no signal of its own either.
+- An error of the server with an empty body wrote a failed assertion into the log.
+
 ## 4.8.0-alpha.3
 
 ### Fixed
