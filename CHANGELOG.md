@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 ### Added
-- The folder `godot/`: an addon for Godot 4.5 and newer, with the class `PitayaClient`
+- The folder `godot/`: libpitaya for Godot 4.8, with the class `PitayaClient` and the names of the client for Unity
 
 ## 4.6.5 - 2025-12-02
 ### Fixed

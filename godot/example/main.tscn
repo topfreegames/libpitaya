@@ -1,0 +1,109 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://example/main.gd" id="1"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1")
+
+[node name="Rows" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 40.0
+offset_top = 120.0
+offset_right = -40.0
+offset_bottom = -120.0
+theme_override_constants/separation = 24
+
+[node name="Host" type="LineEdit" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "127.0.0.1"
+placeholder_text = "Host"
+
+[node name="Port" type="LineEdit" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = ""
+placeholder_text = "Port"
+
+[node name="Connection" type="HBoxContainer" parent="Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Connect" type="Button" parent="Rows/Connection"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Connect"
+
+[node name="Disconnect" type="Button" parent="Rows/Connection"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Disconnect"
+
+[node name="Route" type="LineEdit" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "room.echo"
+placeholder_text = "Route"
+
+[node name="Body" type="LineEdit" parent="Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "{\"text\":\"hello\"}"
+placeholder_text = "Body"
+
+[node name="Messages" type="HBoxContainer" parent="Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Request" type="Button" parent="Rows/Messages"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Request"
+
+[node name="Notify" type="Button" parent="Rows/Messages"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Notify"
+
+[node name="Push" type="Button" parent="Rows/Messages"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Push"
+
+[node name="Log" type="RichTextLabel" parent="Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/normal_font_size = 24
+scroll_following = true
+
+[connection signal="pressed" from="Rows/Connection/Connect" to="." method="_on_connect_pressed"]
+[connection signal="pressed" from="Rows/Connection/Disconnect" to="." method="_on_disconnect_pressed"]
+[connection signal="pressed" from="Rows/Messages/Request" to="." method="_on_request_pressed"]
+[connection signal="pressed" from="Rows/Messages/Notify" to="." method="_on_notify_pressed"]
+[connection signal="pressed" from="Rows/Messages/Push" to="." method="_on_push_pressed"]

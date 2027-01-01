@@ -1,0 +1,90 @@
+name: Godot
+
+on:
+  push:
+    branches: ['**']
+    paths: &paths ['godot/**', 'include/**', 'src/**', 'deps/**', '.github/workflows/godot.yaml']
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_DOWNLOADS: https://github.com/godotengine/godot/releases/download/4.8-stable
+  SCONS: scons==4.10.1
+
+defaults:
+  run:
+    working-directory: godot
+
+jobs:
+  libraries:
+    name: Library for ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          # The old Ubuntu: a library that is built on a new one does not load on an old Linux.
+          - { name: computers, runner: ubuntu-22.04, systems: linux windows }
+          - { name: android, runner: ubuntu-latest, systems: android }
+          - { name: apple, runner: macos-latest, systems: macos ios }
+          - { name: web, runner: ubuntu-latest, systems: web }
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.name == 'computers'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends g++-aarch64-linux-gnu g++-mingw-w64-x86-64-posix
+      - if: matrix.name == 'android'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+      # The version of Godot: a library of a different one does not load.
+      - if: matrix.name == 'web'
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 6.0.12
+      - run: pipx install "$SCONS" && sources/extension/build.sh ${{ matrix.systems }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-${{ matrix.name }}
+          path: godot/packages/com.wildlifestudios.pitaya/bin
+          if-no-files-found: error
+
+  test:
+    name: Test on ${{ matrix.name }}
+    needs: libraries
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, runner: ubuntu-latest, editor: linux.x86_64, apps: computer android web }
+          - { name: macOS, runner: macos-latest, editor: macos.arm64, apps: computer ios }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: library-*
+          merge-multiple: true
+          path: godot/packages/com.wildlifestudios.pitaya/bin
+      - name: Get Godot and its export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          for file in "Godot_v${GODOT_VERSION}_${{ matrix.editor }}.zip" "Godot_v${GODOT_VERSION}_export_templates.tpz" SHA512-SUMS.txt; do
+            curl --fail --silent --show-error --retry 3 --location --remote-name "$GODOT_DOWNLOADS/$file"
+          done
+          grep -E "_(${{ matrix.editor }}.zip|export_templates.tpz)$" SHA512-SUMS.txt | grep -v mono | shasum -a 512 --check
+          unzip -q "Godot_v${GODOT_VERSION}_${{ matrix.editor }}.zip" -d editor
+          unzip -q "Godot_v${GODOT_VERSION}_export_templates.tpz"
+          echo "GODOT=$(echo "$PWD"/editor/Godot_* "$PWD"/editor/*.app/Contents/MacOS/Godot | tr ' ' '\n' | grep -v '[*]')" >> "$GITHUB_ENV"
+          echo "TEMPLATES=$PWD/templates" >> "$GITHUB_ENV"
+      - run: ./run_tests.py
+      - run: CHROME=$(command -v google-chrome || true) ./run_tests.py ${{ matrix.apps }}
+      # They run the tests of the client on a phone. The one for iOS needs a signature.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-app-${{ matrix.name }}
+          path: |
+            godot/.run/android.apk
+            godot/.run/ios/
+          include-hidden-files: true

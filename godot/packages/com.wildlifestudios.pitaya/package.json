@@ -1,0 +1,15 @@
+{
+  "name": "com.wildlifestudios.pitaya",
+  "displayName": "Pitaya",
+  "version": "4.8.0-alpha.1",
+  "description": "The client of a Pitaya server: libpitaya for a game in Godot, on a phone and on a computer.",
+  "keywords": ["godot", "pitaya", "client", "network", "tcp", "tls"],
+  "godot": {
+    "engine": ">=4.8.0",
+    "platforms": ["android", "ios", "linux", "macos", "web", "windows"],
+    "gdextensions": ["pitaya.gdextension"]
+  },
+  "dependencies": {},
+  "repository": { "type": "git", "url": "https://github.com/topfreegames/libpitaya.git" },
+  "license": "MIT"
+}

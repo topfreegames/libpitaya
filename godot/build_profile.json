@@ -1,4 +1,0 @@
-{
-	"type": "feature_profile",
-	"enabled_classes": ["FileAccess", "JSON", "OS", "ProjectSettings", "RefCounted"]
-}

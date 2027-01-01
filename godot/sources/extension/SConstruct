@@ -1,0 +1,38 @@
+# build.sh calls this. GODOT_CPP: the checkout of godot-cpp, OUT: the library to write, C_LIBRARIES: the folder of CMake, OPENSSL: the folder of OpenSSL.
+# The web has the last two not: a page cannot open a connection of this kind.
+import os
+
+env = SConscript(os.path.join(os.environ["GODOT_CPP"], "SConstruct"), {"api_version": "4.7"})
+out = os.environ["OUT"]
+platform = env["platform"]
+sources = Glob("*.cpp", exclude=["no_library.cpp"])
+env.Append(CPPPATH=[Dir("build/include")])
+
+if platform == "web":
+    sources += ["no_library.cpp"]
+elif platform != "ios":
+    # On iOS, build.sh joins them with our code.
+    c_libraries, openssl = os.environ["C_LIBRARIES"], os.environ["OPENSSL"]
+    env.Append(LIBS=[File(f"{c_libraries}/libpitaya.a"), File(f"{c_libraries}/libuv/libuv_a.a"), File(f"{openssl}/libssl.a"), File(f"{openssl}/libcrypto.a")])
+
+if platform in ["linux", "android"]:
+    # Our OpenSSL stays inside of this library: a game can have a second one. nodelete: a thread that closes a connection can live longer than the engine.
+    env.Append(LINKFLAGS=["-Wl,--exclude-libs,ALL", "-Wl,--gc-sections", "-Wl,-z,nodelete"])
+if platform == "android":
+    # Not the libc++_shared.so of the app: a different package can bring one of a different version.
+    env.Append(LINKFLAGS=["-static-libstdc++"])
+elif platform == "linux":
+    # The static libgcc of a new compiler needs glibc 2.35, and the editor runs with 2.34. Each Linux has the shared one.
+    env["LINKFLAGS"].remove("-static-libgcc")
+    env.Append(LIBS=["dl", "pthread"])
+elif platform == "macos":
+    env.Append(LINKFLAGS=["-Wl,-dead_strip", "-Wl,-exported_symbol,_pitaya_init"])
+elif platform == "windows":
+    env.Append(LIBS=["ws2_32", "crypt32", "iphlpapi", "userenv", "psapi", "advapi32", "user32"])
+if platform in ["linux", "macos", "windows"]:
+    # The help of the editor, which runs only on these systems.
+    sources += env.GodotCPPDocData(out + ".help.cpp", Glob("doc_classes/*.xml"))
+
+# The objects of two systems have the same names.
+objects = [env.SharedObject(os.path.join(os.path.dirname(out), os.path.basename(str(file)) + ".o"), file) for file in sources]
+Default(env.StaticLibrary(out, objects) if platform == "ios" else env.SharedLibrary(out, objects))

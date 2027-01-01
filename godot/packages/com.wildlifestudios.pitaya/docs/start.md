@@ -1,0 +1,66 @@
+# Start
+
+One object is one connection. libpitaya works on a thread of its own, and the functions of the game run on the main thread, one time in each frame.
+
+```gdscript
+extends Node
+
+var _client := PitayaClient.new()
+
+
+func _ready() -> void:
+	_client.network_state_changed.connect(_on_network_state_changed)
+	_client.on_route("room.chat", _on_chat)
+	_client.connect_to_host("localhost", 3251)
+
+
+func _on_network_state_changed(state: PitayaClient.NetworkState, error: PitayaNetworkError) -> void:
+	match state:
+		PitayaClient.NETWORK_STATE_CONNECTED:
+			_client.request("room.join", JSON.stringify({"name": "Zoe"}).to_utf8_buffer(), _on_joined, _on_error, 15)
+			_client.notify("room.ready", "{}".to_utf8_buffer())
+		PitayaClient.NETWORK_STATE_FAIL_TO_CONNECT, PitayaClient.NETWORK_STATE_DISCONNECTED, PitayaClient.NETWORK_STATE_ERROR:
+			if error != null:
+				print(error.error, " ", error.description)
+
+
+func _on_joined(body: PackedByteArray) -> void:
+	print(JSON.parse_string(body.get_string_from_utf8()))
+
+
+func _on_chat(body: PackedByteArray) -> void:
+	print(body.get_string_from_utf8())
+
+
+func _on_error(error: PitayaError) -> void:
+	print(error.code, " ", error.msg)
+```
+
+## The body of a message
+
+The body is bytes. `client.serializer` tells what the server wants: `json` or `protobuf`. For JSON, use the class `JSON` of Godot. It reads each number as a `float`.
+For Protocol Buffers, use the library of your game.
+
+## What you must know
+
+- **Send only after `NETWORK_STATE_CONNECTED`.** A message that libpitaya does not take fails with `PC_RC_INVALID_STATE`. The error comes in the next frame.
+- **The times are not exact.** libpitaya looks each 2 seconds for a request whose time ended.
+- **`PC_RC_RESET` does not tell if the server did the work.** The connection ended before the answer, and the server can have the request.
+- **Set each option before the first `connect_to_host()`.** For a different option, make a new object.
+- **Connect again yourself, or set `enable_reconnect`.** It is off, as in the client for Unity. With it, `reconnect_started` and `reconnect_failed` tell what libpitaya
+  does.
+- **The game can let the object go at each time.** It does not wait for the network. In the client for Unity, `Dispose()` waits.
+- **A message of the server with an empty body does not come.** libpitaya drops it. Let the server send `{}`.
+- **While an app is in the background, its frames stop**, so no function of the game runs. libpitaya can find later that the connection ended.
+
+## A thread of your own
+
+Set `auto_poll` to `false`, and call `poll()`. Make the object, call it and let it go on this one thread. Its functions then run there too.
+
+## The log
+
+```gdscript
+PitayaClient.set_log_level(PitayaClient.LOG_LEVEL_INFO)
+```
+
+The log is off at the start. Its lines can have the address of the server and the routes, so do not turn it on in the app for the players.

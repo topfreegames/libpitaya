@@ -1,12 +1,8 @@
-# Build outputs: tools/build.sh makes them.
-/build/
-/.godot/
-*.uid
-/addons/pitaya/bin/
-*.o
-*.os
-*.obj
-.sconsign*.dblite
+.godot/
+.run/
 __pycache__/
-# tools/godot_cpp.sh puts godot-cpp here at the pinned commit.
-/godot-cpp/
+.DS_Store
+# sources/extension/build.sh builds these.
+/packages/com.wildlifestudios.pitaya/bin/
+/sources/extension/build/
+.sconsign*.dblite

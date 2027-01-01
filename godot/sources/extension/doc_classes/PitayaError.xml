@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PitayaError" inherits="RefCounted" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Why a request or a notify of a [PitayaClient] failed.
+	</brief_description>
+	<description>
+		The error comes from the server or from libpitaya. The [member code] of libpitaya starts with [code]PC_RC_[/code]:
+		- [code]PC_RC_TIMEOUT[/code]: the time of the message ended. libpitaya looks at the times each 2 seconds.
+		- [code]PC_RC_RESET[/code]: the connection ended before the answer. The server can have the message.
+		- [code]PC_RC_INVALID_STATE[/code]: the client was not connected, so libpitaya did not send the message.
+		- [code]PC_RC_SERVER_ERROR[/code]: the server refused the request, and its error has no code.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="code" type="String" setter="" getter="get_code">
+			The code of the server, for example [code]PIT-404[/code], or the one of libpitaya.
+		</member>
+		<member name="metadata" type="Dictionary" setter="" getter="get_metadata">
+			More data of the server. Empty for an error of libpitaya.
+		</member>
+		<member name="msg" type="String" setter="" getter="get_msg">
+			The text of the server or of libpitaya, in English.
+		</member>
+	</members>
+</class>

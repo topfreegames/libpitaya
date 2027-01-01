@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PitayaNetworkError" inherits="RefCounted" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Why a connection of a [PitayaClient] failed or ended.
+	</brief_description>
+	<description>
+		[signal PitayaClient.network_state_changed] and [signal PitayaClient.reconnect_failed] give it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="description" type="String" setter="" getter="get_description">
+			More about the error, for example [code]connection refused[/code]. It can be empty.
+		</member>
+		<member name="error" type="String" setter="" getter="get_error">
+			The text of libpitaya, for example [code]Connect Error[/code].
+		</member>
+	</members>
+</class>
