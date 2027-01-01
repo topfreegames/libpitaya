@@ -24,6 +24,7 @@ MOCK_SERVERS = [
     ('mock-destroy-socket-server.js', 'mock-destroy-socket-server-log'),
     ('mock-kill-client-server.js', 'mock-kill-client-server-log'),
     ('mock-malformed-message-server.js', 'mock-malformed-message-server-log'),
+    ('mock-connection-server.js', 'mock-connection-server-log'),
 ]
 
 mock_server_processes = []

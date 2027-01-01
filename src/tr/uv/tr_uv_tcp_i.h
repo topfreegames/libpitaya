@@ -16,6 +16,7 @@
 
 #include "pr_pkg.h"
 #include "pr_msg.h"
+#include "tr_uv_lookup.h"
 #include "tr_uv_tcp.h"
 
 #define TR_UV_WI_TYPE_NONE 0x10
@@ -54,6 +55,7 @@ typedef struct {
     unsigned int req_id; /* for request, if internal use -1 */
     time_t ts;
     int timeout;
+    bool is_written; /* a part of it can be on its way to the server */
 } tr_uv_wi_t;
 
 typedef enum {
@@ -91,6 +93,8 @@ struct tr_uv_tcp_transport_s {
     uv_timer_t conn_timeout;
     uv_timer_t reconn_delay_timer;
     uv_async_t conn_async;
+    tr_uv_lookup_t* lookup; /* NULL: no search for the address goes on */
+    uv_async_t lookup_async;
     int reconn_times;
     int is_connecting; /* this flag is used for conn_req */
     int max_reconn_incr;
@@ -124,8 +128,8 @@ struct tr_uv_tcp_transport_s {
     uv_timer_t hb_timer;
     uint64_t last_server_packet_time;
 
-    /* here, we use heartbeat round-trip time to evaluate the quality of connection. */
-    int hb_rtt;
+    /* The round-trip time of the connection in milliseconds, -1 if it is not known. */
+    int rtt;
 
     pc_pkg_parser_t pkg_parser;
 

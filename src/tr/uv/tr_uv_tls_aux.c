@@ -136,28 +136,68 @@ out:
     return key_pinned;
 }
 
+/*
+ * Goes on with the TLS handshake. Returns true when it is complete and the client knows the key of
+ * the server. Until then no message goes to the server, and no message of the server is read.
+ */
+static bool tls__handshake(tr_uv_tls_transport_t* tls)
+{
+    int ret;
+    GET_TT;
+
+    if (tt->state != TR_UV_TCP_HANDSHAKEING && tt->state != TR_UV_TCP_DONE) {
+        return false;
+    }
+
+    if (tls->is_handshake_completed) {
+        return true;
+    }
+
+    /* SSL_get_error() also looks at old errors. */
+    ERR_clear_error();
+
+    ret = SSL_do_handshake(tls->tls);
+    if (ret != 1) {
+        if (tls__get_error(tls->tls, ret)) {
+            pc_lib_log(PC_LOG_ERROR, "tls__handshake - SSL_do_handshake error");
+            tls__emit_error_event(tls);
+        }
+        return false;
+    }
+
+    if (!tls__public_key_pinned(tls)) {
+        pc_lib_log(PC_LOG_ERROR, "Public key is not pinned.");
+        pc_trans_fire_event(tt->client, PC_EV_CONNECT_FAILED, "Public key from server is not pinned.", NULL);
+        tt->reset_fn(tt);
+        return false;
+    }
+
+    tls->is_handshake_completed = 1;
+    return true;
+}
+
 void tls__conn_done_cb(uv_connect_t* conn, int status)
 {
     GET_TLS(conn);
 
     tcp__conn_done_cb(conn, status);
 
-    pc_lib_log(PC_LOG_DEBUG, "Setting TLS SNI with hostname %s.",tls->base.host);
-    int ret = SSL_set_tlsext_host_name(tls->tls, tls->base.host);
-    if (!ret) {
-        ret = ERR_get_error();
-        pc_lib_log(PC_LOG_ERROR, "Error settings TLS SNI with hostname %s. Error: %s",tls->base.host, ERR_error_string(ret, NULL));
-    }
-
     if (!status) {
+        pc_lib_log(PC_LOG_DEBUG, "Setting TLS SNI with hostname %s.",tls->base.host);
+        int ret = SSL_set_tlsext_host_name(tls->tls, tls->base.host);
+        if (!ret) {
+            ret = ERR_get_error();
+            pc_lib_log(PC_LOG_ERROR, "Error settings TLS SNI with hostname %s. Error: %s",tls->base.host, ERR_error_string(ret, NULL));
+        }
+
         pc_lib_log(PC_LOG_INFO, "tls__conn_done_cb - send client hello");
 
         SSL_set_info_callback(tls->tls, tls__info_callback);
 
-        /* SSL_read will write ClientHello to bio. */
         SSL_set_connect_state(tls->tls);
 
-        tls__read_from_bio(tls);
+        /* This writes ClientHello to bio. */
+        tls__handshake(tls);
 
         /* write ClientHello out */
         tls__write_to_tcp(tls);
@@ -217,6 +257,23 @@ static void tls__emit_error_event(tr_uv_tls_transport_t* tls)
 
 }
 
+/* NULL: nothing waits. Other threads add to this queue at each moment, so only the lock makes it safe to look at it. */
+static tr_uv_wi_t* tls__next_to_write(tr_uv_tcp_transport_t* tt)
+{
+    QUEUE* q;
+    tr_uv_wi_t* wi = NULL;
+
+    pc_mutex_lock(&tt->wq_mutex);
+    if (!QUEUE_EMPTY(&tt->write_wait_queue)) {
+        q = QUEUE_HEAD(&tt->write_wait_queue);
+        QUEUE_REMOVE(q);
+        QUEUE_INIT(q);
+        wi = (tr_uv_wi_t* )QUEUE_DATA(q, tr_uv_wi_t, queue);
+    }
+    pc_mutex_unlock(&tt->wq_mutex);
+    return wi;
+}
+
 static void tls__write_to_bio(tr_uv_tls_transport_t* tls)
 {
     int ret = 0;
@@ -224,8 +281,11 @@ static void tls__write_to_bio(tr_uv_tls_transport_t* tls)
     QUEUE* q;
     tr_uv_wi_t* wi = NULL;
     int flag = 0;
+    bool is_ready;
 
     tr_uv_tcp_transport_t* tt = (tr_uv_tcp_transport_t* )tls;
+
+    is_ready = tls__handshake(tls);
 
     if (tt->state == TR_UV_TCP_NOT_CONN)
         return ;
@@ -269,20 +329,9 @@ static void tls__write_to_bio(tr_uv_tls_transport_t* tls)
                 /* retry fails, do nothing. */
             }
         } else {
-
-            if (!tls->is_handshake_completed) {
-                if (!tls__public_key_pinned(tls)) {
-                    pc_lib_log(PC_LOG_ERROR, "Public key is not pinned.");
-                    pc_trans_fire_event(tt->client, PC_EV_CONNECT_FAILED, "Public key from server is not pinned.", NULL);
-                    tt->reset_fn(tt);
-                    return;
-                }
-
-                tls->is_handshake_completed = 1;
-            }
-
             /* retry succeeds */
             if (tls->should_retry) {
+                tls->should_retry->is_written = true;
                 QUEUE_INIT(&tls->should_retry->queue);
                 QUEUE_INSERT_TAIL(head, &tls->should_retry->queue);
 
@@ -297,13 +346,8 @@ static void tls__write_to_bio(tr_uv_tls_transport_t* tls)
     }
 
     /* retry write buf has been written, try to write more data to bio. */
-    if (!tls->retry_wb) {
-        while(!QUEUE_EMPTY(&tt->write_wait_queue)) {
-            q = QUEUE_HEAD(&tt->write_wait_queue);
-            QUEUE_REMOVE(q);
-            QUEUE_INIT(q);
-
-            wi = (tr_uv_wi_t* )QUEUE_DATA(q, tr_uv_wi_t, queue);
+    if (is_ready && !tls->retry_wb) {
+        while ((wi = tls__next_to_write(tt))) {
             ret = SSL_write(tls->tls, wi->buf.base, wi->buf.len);
             pc_assert(ret == -1 || ret == (int)(wi->buf.len));
             if (ret == -1) {
@@ -321,10 +365,7 @@ static void tls__write_to_bio(tr_uv_tls_transport_t* tls)
                     break;
                 }
             } else {
-                pc_assert(tls->is_handshake_completed);
-                if (!tls->is_handshake_completed) {
-                    tls->is_handshake_completed = 1;
-                }
+                wi->is_written = true;
 
                 pc_lib_log(PC_LOG_DEBUG, "tls__write_to_bio - move wi to writing queue or tcp write queue, seq_num: %u, req_id: %u", wi->seq_num, wi->req_id);
                 QUEUE_INIT(&wi->queue);
@@ -349,13 +390,13 @@ static void tls__read_from_bio(tr_uv_tls_transport_t* tls)
     tr_uv_tcp_transport_t* tt = (tr_uv_tcp_transport_t* )tls;
 
     do {
+        /* A message that is read here can also close the connection. */
+        if (!tls__handshake(tls)) {
+            return;
+        }
+
         read = SSL_read(tls->tls, tls->rb, PC_TLS_READ_BUF_SIZE);
         if (read > 0) {
-            pc_assert(tls->is_handshake_completed);
-            if (!tls->is_handshake_completed) {
-                tls->is_handshake_completed = 1;
-            }
-
             pc_lib_log(PC_LOG_DEBUG, "Received TLS data from server, will parse package (first byte: %d, reead = %d)", tls->rb[0], read);
             pc_pkg_parser_feed(&tt->pkg_parser, tls->rb, read);
         }
@@ -537,11 +578,11 @@ void tls__write_timeout_check_cb(uv_timer_t* t)
     if (wi && wi->timeout != PC_WITHOUT_TIMEOUT && ct > wi->ts + wi->timeout) {
         if (TR_UV_WI_IS_NOTIFY(wi->type)) {
             pc_lib_log(PC_LOG_WARN, "tls__write_timeout_check_cb - notify timeout, seq num: %u", wi->seq_num);
-            pc_error_t err = pc__error_timeout();
+            pc_error_t err = pc__error_timeout(false); /* retry_wb still goes out */
             pc_trans_sent(tt->client, wi->seq_num, &err);
         } else if (TR_UV_WI_IS_RESP(wi->type)) {
             pc_lib_log(PC_LOG_WARN, "tls__write_timeout_check_cb - request timeout, req id: %u", wi->req_id);
-            pc_error_t err = pc__error_timeout();
+            pc_error_t err = pc__error_timeout(false);
             pc_buf_t empty_buf = {0};
             pc_trans_resp(tt->client, wi->req_id, &empty_buf, &err);
         }
@@ -597,6 +638,7 @@ void tls__on_tcp_read_cb(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf
         return ;
     }
 
+    tcp__on_bytes_received(tt, nread);
     BIO_write(tls->in, buf->base, nread);
     tls__cycle(tls);
 }

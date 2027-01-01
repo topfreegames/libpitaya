@@ -18,6 +18,7 @@
 
 #include "tr_uv_tcp_aux.h"
 #include "tr_uv_tcp_i.h"
+#include "tr_uv_rtt.h"
 #include "pr_pkg.h"
 #include "pr_gzip.h"
 #include "pc_error.h"
@@ -28,12 +29,12 @@ static void tcp__reset_wi(pc_client_t* client, tr_uv_wi_t* wi)
 {
     if (TR_UV_WI_IS_RESP(wi->type)) {
         pc_lib_log(PC_LOG_DEBUG, "tcp__reset_wi - reset request, req_id: %u", wi->req_id);
-        pc_error_t err = pc__error_reset();
+        pc_error_t err = pc__error_reset(!wi->is_written);
         pc_buf_t empty_buf = {0};
         pc_trans_resp(client, wi->req_id, &empty_buf, &err);
     } else if (TR_UV_WI_IS_NOTIFY(wi->type)) {
         pc_lib_log(PC_LOG_DEBUG, "tcp__reset_wi - reset notify, seq_num: %u", wi->seq_num);
-        pc_error_t err = pc__error_reset();
+        pc_error_t err = pc__error_reset(!wi->is_written);
         pc_trans_sent(client, wi->seq_num, &err);
     }
     /* drop internal write item */
@@ -64,8 +65,14 @@ void tcp__reset(tr_uv_tcp_transport_t* tt)
 
     uv_timer_stop(&tt->reconn_delay_timer);
     uv_timer_stop(&tt->conn_timeout);
+    uv_timer_stop(&tt->handshake_timer);
 
-    tt->hb_rtt = -1;
+    if (tt->lookup) {
+        tr_uv_lookup_cancel(tt->lookup);
+        tt->lookup = NULL;
+    }
+
+    tt->rtt = -1;
 
     pc_mutex_lock(&tt->serializer_mutex);
     pc_lib_free((char*)tt->serializer);
@@ -121,10 +128,11 @@ void tcp__reset(tr_uv_tcp_transport_t* tt)
         tcp__reset_wi(tt->client, wi);
     }
 
-    pc_mutex_unlock(&tt->wq_mutex);
-
-    // Set internal state to not connected.
+    // Set internal state to not connected. It is under the mutex, so that tr_uv_tcp_send adds no message
+    // to the queues after they were emptied.
     tt->state = TR_UV_TCP_NOT_CONN;
+
+    pc_mutex_unlock(&tt->wq_mutex);
 }
 
 void tcp__reconn_delay_timer_cb(uv_timer_t* t)
@@ -146,16 +154,15 @@ void tcp__reconn(tr_uv_tcp_transport_t* tt)
 
     tt->reset_fn(tt);
 
-    tt->state = TR_UV_TCP_CONNECTING;
-
     config = tt->config;
 
     if (!config->enable_reconn) {
          pc_lib_log(PC_LOG_WARN, "tcp__reconn - trans want to reconn, but reconn is disabled");
          tt->reconn_times = 0;
-         tt->state = TR_UV_TCP_NOT_CONN;
          return;
     }
+
+    tt->state = TR_UV_TCP_CONNECTING;
 
     if (tt->reconn_times == 0) {
         // This is the first time the reconnection is being called, therefore send an event informing the user.
@@ -171,7 +178,8 @@ void tcp__reconn(tr_uv_tcp_transport_t* tt)
         pc_lib_log(PC_LOG_WARN, "tcp__reconn - reconn times exceeded");
         pc_trans_fire_event(tt->client, PC_EV_RECONNECT_FAILED, "Exceed Max Retry", NULL);
         tt->reconn_times = 0;
-        tt->state = TR_UV_TCP_NOT_CONN;
+        /* The app can have sent a message since the last reset. */
+        tt->reset_fn(tt);
         return ;
     }
 
@@ -230,29 +238,22 @@ static void on_connection_done_cb(uv_connect_t *connect, int status)
 
 void tcp__conn_async_cb(uv_async_t* t)
 {
-    struct addrinfo hints;
-    struct addrinfo* ainfo;
-    struct addrinfo* rp;
-    struct sockaddr_in* addr4 = NULL;
-    struct sockaddr_in6* addr6 = NULL;
-    struct sockaddr* addr = NULL;
-    int ret;
-
     GET_TT(t);
 
     pc_assert(t == &tt->conn_async);
 
-    if (tt->is_connecting)
+    if (tt->is_connecting && tt->state == TR_UV_TCP_NOT_CONN) {
+        /* A disconnect canceled the last connection, and its callback comes at the end of this turn of the loop. */
+        uv_async_send(&tt->conn_async);
+        return;
+    }
+
+    if (tt->is_connecting || tt->lookup)
         return;
 
     tt->state = TR_UV_TCP_CONNECTING;
 
     pc_assert(tt->host && tt->reconn_fn);
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_flags = AI_ADDRCONFIG;
-    hints.ai_socktype = SOCK_STREAM;
 
     uv_tcp_init(&tt->uv_loop, &tt->socket);
     if (uv_tcp_nodelay(&tt->socket, true) != 0) {
@@ -261,11 +262,42 @@ void tcp__conn_async_cb(uv_async_t* t)
 
     tt->socket.data = tt;
 
-    ret = getaddrinfo(tt->host, NULL, &hints, &ainfo);
+    /* The search for the address, the connection and the handshake share this time. */
+    if (tt->config->conn_timeout != PC_WITHOUT_TIMEOUT) {
+        pc_lib_log(PC_LOG_DEBUG, "tcp__conn_async_cb - start conn timeout timer");
+        uv_timer_start(&tt->conn_timeout, tcp__conn_timeout_cb, tt->config->conn_timeout * 1000, 0);
+    }
+
+    tt->lookup = tr_uv_lookup_start(tt->host, &tt->lookup_async);
+    if (!tt->lookup) {
+        pc_lib_log(PC_LOG_ERROR, "tcp__conn_async_cb - can not start a thread for the dns, will reconn");
+        pc_trans_fire_event(tt->client, PC_EV_CONNECT_ERROR, "DNS Resolve Error", NULL);
+        tt->reconn_fn(tt);
+    }
+}
+
+void tcp__lookup_async_cb(uv_async_t* t)
+{
+    struct addrinfo* ainfo = NULL;
+    struct addrinfo* rp;
+    struct sockaddr_in* addr4 = NULL;
+    struct sockaddr_in6* addr6 = NULL;
+    struct sockaddr* addr = NULL;
+    int ret;
+
+    GET_TT(t);
+
+    pc_assert(t == &tt->lookup_async);
+
+    /* This call can be of a search that was canceled. */
+    if (!tt->lookup || !tr_uv_lookup_finish(tt->lookup, &ret, &ainfo))
+        return;
+
+    tt->lookup = NULL;
 
     if (ret) {
-        pc_lib_log(PC_LOG_ERROR, "tcp__conn_async_cb - dns resolve error, state: %s", pc_client_state_str(tt->client->state));
-        pc_lib_log(PC_LOG_ERROR, "tcp__conn_async_cb - dns resolve error: %s, will reconn", tt->host);
+        pc_lib_log(PC_LOG_ERROR, "tcp__lookup_async_cb - dns resolve error, state: %s", pc_client_state_str(tt->client->state));
+        pc_lib_log(PC_LOG_ERROR, "tcp__lookup_async_cb - dns resolve error: %s, will reconn", tt->host);
         pc_trans_fire_event(tt->client, PC_EV_CONNECT_ERROR, "DNS Resolve Error", NULL);
         tt->reconn_fn(tt);
         return ;
@@ -289,7 +321,7 @@ void tcp__conn_async_cb(uv_async_t* t)
 
     if (!addr4 && !addr6) {
         pc_trans_fire_event(tt->client, PC_EV_CONNECT_ERROR, "DNS Resolve Error", NULL);
-        pc_lib_log(PC_LOG_ERROR, "tcp__conn_async_cb - dns resolve error: %s, will reconn", tt->host);
+        pc_lib_log(PC_LOG_ERROR, "tcp__lookup_async_cb - dns resolve error: %s, will reconn", tt->host);
         freeaddrinfo(ainfo);
         tt->reconn_fn(tt);
         return;
@@ -304,17 +336,12 @@ void tcp__conn_async_cb(uv_async_t* t)
 
     if (ret) {
         pc_trans_fire_event(tt->client, PC_EV_CONNECT_ERROR, "UV Conn Error", uv_strerror(ret));
-        pc_lib_log(PC_LOG_ERROR, "tcp__conn_async_cb - uv tcp connect error: %s, will reconn", uv_strerror(ret));
+        pc_lib_log(PC_LOG_ERROR, "tcp__lookup_async_cb - uv tcp connect error: %s, will reconn", uv_strerror(ret));
         tt->reconn_fn(tt);
         return ;
     }
 
     tt->is_connecting = 1;
-
-    if (tt->config->conn_timeout != PC_WITHOUT_TIMEOUT) {
-        pc_lib_log(PC_LOG_DEBUG, "tcp__con_async_cb - start conn timeout timer");
-        uv_timer_start(&tt->conn_timeout, tcp__conn_timeout_cb, tt->config->conn_timeout * 1000, 0);
-    }
 }
 
 void tcp__conn_timeout_cb(uv_timer_t* t)
@@ -322,9 +349,16 @@ void tcp__conn_timeout_cb(uv_timer_t* t)
     GET_TT(t);
 
     pc_assert(&tt->conn_timeout == t);
-    pc_assert(tt->is_connecting);
     uv_timer_stop(t);
     pc_lib_log(PC_LOG_INFO, "tcp__conn_timeout_cb - conn timeout, cancel it");
+
+    if (tt->lookup) {
+        pc_trans_fire_event(tt->client, PC_EV_CONNECT_ERROR, "Connect Timeout", NULL);
+        tt->reconn_fn(tt);
+        return;
+    }
+
+    pc_assert(tt->is_connecting);
 
     if (!uv_is_closing((uv_handle_t*)&tt->socket)) {
         uv_close((uv_handle_t* )&tt->socket, NULL);
@@ -340,6 +374,12 @@ void tcp__conn_done_cb(uv_connect_t* conn, int status)
 
     pc_assert(&tt->conn_req == conn);
     pc_assert(tt->is_connecting);
+
+    if (status == UV_ECANCELED && tt->state == TR_UV_TCP_NOT_CONN) {
+        /* The app disconnected and already got its event: this is no timeout, and nothing connects again. */
+        tt->is_connecting = 0;
+        return;
+    }
 
     // TODO(lhahn): consider the consequences of using uv_now here,
     // since it does get the cached time from the start of the current
@@ -479,6 +519,7 @@ void tcp__write_async_cb(uv_async_t* a)
         }
 
         bufs[i++] = wi->buf;
+        wi->is_written = true;
 
         QUEUE_INSERT_TAIL(&tt->writing_queue, q);
     }
@@ -511,11 +552,13 @@ void tcp__write_async_cb(uv_async_t* a)
 
             if (TR_UV_WI_IS_NOTIFY(wi->type)) {
                 pc_error_t err = pc__error_uv(ret);
+                err.not_sent = true; /* uv_write did not take it */
                 pc_trans_sent(tt->client, wi->seq_num, &err);
             }
 
             if (TR_UV_WI_IS_RESP(wi->type)) {
                 pc_error_t err = pc__error_uv(ret);
+                err.not_sent = true;
                 pc_buf_t empty_buf = {0};
                 pc_trans_resp(tt->client, wi->req_id, &empty_buf, &err);
             }
@@ -627,11 +670,11 @@ int tcp__check_queue_timeout(QUEUE* ql, pc_client_t* client, int cont)
             if (ct > wi->ts + wi->timeout) {
                 if (TR_UV_WI_IS_NOTIFY(wi->type)) {
                     pc_lib_log(PC_LOG_WARN, "tcp__check_queue_timeout - notify timeout, seq num: %u", wi->seq_num);
-                    pc_error_t err = pc__error_timeout();
+                    pc_error_t err = pc__error_timeout(!wi->is_written);
                     pc_trans_sent(client, wi->seq_num, &err);
                 } else if (TR_UV_WI_IS_RESP(wi->type)) {
                     pc_lib_log(PC_LOG_WARN, "tcp__check_queue_timeout - request timeout, req id: %u", wi->req_id);
-                    pc_error_t err = pc__error_timeout();
+                    pc_error_t err = pc__error_timeout(!wi->is_written);
                     pc_buf_t empty_buf = {0};
                     pc_trans_resp(client, wi->req_id, &empty_buf, &err);
                 }
@@ -791,26 +834,10 @@ void tcp__send_heartbeat(tr_uv_tcp_transport_t* tt)
 
 void tcp__on_heartbeat(tr_uv_tcp_transport_t* tt)
 {
-    int rtt = 0;
-    int start = 0;
-
     pc_lib_log(PC_LOG_DEBUG, "tcp__on_heartbeat - [Heartbeat] received from server");
     pc_assert(tt->state == TR_UV_TCP_DONE);
 
-    // FIXME, TODO(lhahn): consider removing rtt code, since it is probably broken
-    /*
-     * we hacking uv timer to get the heartbeat rtt, rtt in millisec
-     * int is enough to hold the value
-     */
-    rtt = (int)(tt->uv_loop.time - start);
-
-    if (tt->hb_rtt == -1) {
-        tt->hb_rtt = rtt;
-    } else {
-        tt->hb_rtt = (tt->hb_rtt * 2 + rtt) / 3;
-        pc_lib_log(PC_LOG_DEBUG, "tcp__on_heartbeat - calc rtt: %d ms", tt->hb_rtt);
-        
-    }
+    tt->rtt = tr_uv_rtt(&tt->socket);
 }
 
 void tcp__heartbeat_timer_cb(uv_timer_t* t)
@@ -844,6 +871,15 @@ void tcp__handshake_timer_cb(uv_timer_t* t)
     tt->reconn_fn(tt);
 }
 
+void tcp__on_bytes_received(tr_uv_tcp_transport_t* tt, ssize_t nread)
+{
+    // Each byte shows that the server is there. On a slow network one large message can take longer
+    // than the heartbeat timeout.
+    if (nread > 0) {
+        tt->last_server_packet_time = uv_now(&tt->uv_loop);
+    }
+}
+
 void tcp__on_tcp_read_cb(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf)
 {
     GET_TT(stream);
@@ -864,6 +900,7 @@ void tcp__on_tcp_read_cb(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf
         return;
     }
 
+    tcp__on_bytes_received(tt, nread);
     pc_pkg_parser_feed(&tt->pkg_parser, buf->base, nread);
 }
 
@@ -1190,6 +1227,7 @@ void tcp__on_handshake_resp(tr_uv_tcp_transport_t* tt, const char* data, size_t 
     }
 
     tt->state = TR_UV_TCP_DONE;
+    tt->rtt = tr_uv_rtt(&tt->socket);
     pc_lib_log(PC_LOG_INFO, "tcp__on_handshake_resp - handshake completely");
     pc_lib_log(PC_LOG_INFO, "tcp__on_handshake_resp - client connected");
     pc_trans_fire_event(tt->client, PC_EV_CONNECTED, NULL, NULL);
