@@ -58,6 +58,9 @@ def godot(*arguments: str, project: pathlib.Path = ROOT, limit: int = LIMIT_SECO
 def import_project() -> None:
     """The import must change no file of the repository, and make no new one: each game gets these files as they are here."""
     before = repository_files()
+    if not (ROOT / ".godot").exists():
+        # Godot 4.8 can crash at the end of the first import of a project, with each GDExtension. All is imported then, and the next start is good.
+        run(os.environ.get("GODOT", "godot"), "--headless", "--path", str(ROOT), "--import")
     output = godot("--import")
     after = repository_files()
     changed = sorted(str(path.relative_to(ROOT)) for path in before.keys() | after.keys() if before.get(path) != after.get(path))
