@@ -104,7 +104,7 @@
 			<param index="1" name="action" type="Callable" />
 			<description>
 				Calls [param action] with the body, a [PackedByteArray], of each message that the server sends to [param route]. A route can have more than one action.
-				[b]Note:[/b] libpitaya gives no message with an empty body.
+				[b]Note:[/b] A message whose route has no action when it comes is lost, with no line in the log. libpitaya gives no message with an empty body.
 			</description>
 		</method>
 		<method name="poll">

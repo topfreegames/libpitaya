@@ -43,10 +43,15 @@ For Protocol Buffers, use the library of your game.
 
 ## What you must know
 
-- **Send only after `NETWORK_STATE_CONNECTED`.** A message that libpitaya does not take fails with `PC_RC_INVALID_STATE`. The error comes in the next frame.
+- **Send only after `NETWORK_STATE_CONNECTED`.** libpitaya refuses a message directly after `connect_to_host()`: it fails with `PC_RC_INVALID_STATE`, and the error comes in the
+  next frame.
+- **Call `on_route()` before `connect_to_host()`.** A message of the server whose route has no action when it comes is lost, with no line in the log. This is the same in Unity.
 - **The times are not exact.** libpitaya looks each 2 seconds for a request whose time ended.
 - **After an error, look at `error.not_sent` before you send again.** If it is `true`, no part of the message left the device. If it is `false`, the server can have the
   message: for example, the connection ended before the answer (`PC_RC_RESET`).
+- **The order at the end of a connection.** After `disconnect_from_host()`, the errors of the requests with no answer come first, and then `NETWORK_STATE_DISCONNECTED`. When the
+  connection is lost, or at a kick, the state comes first. This is the same in Unity.
+- **The server tells the time between two heartbeats, in whole seconds.** With less than 1, there are no heartbeats, and libpitaya does not find a dead connection with them.
 - **Set each option before the first `connect_to_host()`.** For a different option, make a new object.
 - **Connect again yourself, or set `enable_reconnect`.** It is off, as in the client for Unity. With it, `reconnect_started` and `reconnect_failed` tell what libpitaya
   does.
