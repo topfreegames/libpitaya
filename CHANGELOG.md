@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 - The heartbeat timeout counts from the last byte of the server and not from its last complete message: a large answer on a slow connection no longer ends the connection
-- The connection timeout includes the search for the address of the server
+- The connection timeout ends a search for the address of the server that takes too long. Before, the time of the search counted too, but the event came only after the search
 - `pc_client_cleanup` and a disconnect no longer wait for the search for the address of the server, which can take many seconds without a network
 - `pc_client_conn_quality` gives the round-trip time that the system measures for the connection, in milliseconds, from the end of the handshake. It is -1 without a connection, and on a system that does not tell the time
 
