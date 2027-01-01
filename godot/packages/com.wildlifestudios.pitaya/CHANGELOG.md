@@ -2,6 +2,13 @@
 
 The version has the number of the libpitaya that is inside.
 
+## 4.8.0-alpha.3
+
+### Fixed
+
+- An answer to the handshake with a list in the place of an object, or with very many lists inside each other, ended the app. Now the client does not crash, and an answer that it cannot use fails with "Handshake Error".
+- The client still used the data that came together with the end of a connection: two kicks gave their signals two times.
+
 ## 4.8.0-alpha.2
 
 ### Fixed
