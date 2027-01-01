@@ -31,6 +31,8 @@ internal struct PitayaBindingError
     public int Code;
     public PitayaBuffer Buffer;
     public int Uvcode;
+    [MarshalAs(UnmanagedType.I1)]
+    public bool NotSent;
 }
 
 internal struct PitayaBuffer
@@ -278,7 +280,7 @@ namespace Pitaya
                 WeakReference reference;
                 if (!Listeners.TryGetValue(client, out reference) || !reference.IsAlive) return;
                 var listener = reference.Target as IPitayaListener;
-                if (listener != null) listener.OnRequestError(reqtId, new PitayaError(rcStr, "Failed to send request"));
+                if (listener != null) listener.OnRequestError(reqtId, new PitayaError(rcStr, "Failed to send request", null, true));
             }
         }
 
@@ -451,7 +453,7 @@ namespace Pitaya
             else
             {
                 var code = RcToStr(errBinding.Code);
-                error = new PitayaError(code, "Internal Pitaya error");
+                error = new PitayaError(code, "Internal Pitaya error", null, errBinding.NotSent);
             }
 
             QueueDispatcher.Dispatch(() =>

@@ -53,15 +53,16 @@ typedef struct {
     pc_buf_t body;
 } pc__msg_raw_t;
 
+// Returns NULL if there is no dictionary, or if it does not have the code.
 static PC_INLINE const char *pc__resolve_dictionary(const pc_JSON* code2route, uint16_t code)
 {
     pc_JSON* tmp;
     char code_str[16];
+    if (!code2route) return NULL;
     memset(code_str, 0, 16);
     sprintf(code_str, "%u", code);
     tmp = pc_JSON_GetObjectItem(code2route, code_str);
-    pc_assert(tmp && tmp->type == pc_JSON_String);
-    return tmp->valuestring;
+    return tmp && tmp->type == pc_JSON_String ? tmp->valuestring : NULL;
 }
 
 static void* length_error() {
@@ -113,8 +114,10 @@ static pc__msg_raw_t *pc_msg_decode_to_raw(const pc_buf_t* buf)
             route.route_code = (uint16_t)data[offset];
             offset += 2;
         } else {
-            size_t route_len;
-            if (offset + PC_MSG_ROUTE_LEN_BYTES - 1 >= len || (route_len = data[offset++]) >= len) return length_error();
+            if (offset + PC_MSG_ROUTE_LEN_BYTES - 1 >= len) return length_error();
+            size_t route_len = data[offset++];
+            // The route has to fit in what is left of the message, not only in the whole message.
+            if (route_len > (size_t)(len - offset)) return length_error();
 
             route.route_str = (char *)pc_lib_malloc(route_len + 1);
             route.route_str[route_len] = '\0';
@@ -208,6 +211,8 @@ pc_msg_t pc_default_msg_decode(const pc_JSON* code2route, const pc_buf_t* buf)
             pc_lib_log(PC_LOG_ERROR, "pc_default_msg_decode - gzip inflate error");
             pc_lib_free(decompressed_data);
             pc_msg_free_raw_msg(raw_msg);
+            pc_lib_free((char*)msg.route);
+            msg.route = NULL;
             msg.id = PC_INVALID_REQ_ID;
             return msg;
         }

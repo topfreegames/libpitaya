@@ -152,21 +152,21 @@ static unsigned parse_hex4(const char *str)
 static const unsigned char firstByteMark[7] = { 0x00, 0x00, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC };
 static const char *parse_string(pc_JSON *item,const char *str)
 {
-    const char *ptr=str+1;char *ptr2;char *out;int len=0;unsigned uc,uc2;
+    const char *ptr=str+1,*end_ptr=str+1;char *ptr2;char *out;int len=0;unsigned uc,uc2;
     if (*str!='\"') {ep=str;return 0;}    /* not a string! */
 
-    while (*ptr!='\"' && *ptr && ++len) if (*ptr++ == '\\') ptr++;    /* Skip escaped quotes. */
+    while (*end_ptr!='\"' && *end_ptr && ++len) if (*end_ptr++ == '\\' && *end_ptr) end_ptr++;    /* Skip escaped quotes. */
 
     out=(char*)pc_JSON_malloc(len+1);    /* This is how long we need for the string, roughly. */
     if (!out) return 0;
 
-    ptr=str+1;ptr2=out;
-    while (*ptr!='\"' && *ptr)
+    ptr2=out;
+    while (ptr<end_ptr)
     {
         if (*ptr!='\\') *ptr2++=*ptr++;
         else
         {
-            ptr++;
+            if (++ptr==end_ptr) break;    /* The text ends after the backslash. */
             switch (*ptr)
             {
                 case 'b': *ptr2++='\b';    break;
@@ -175,6 +175,7 @@ static const char *parse_string(pc_JSON *item,const char *str)
                 case 'r': *ptr2++='\r';    break;
                 case 't': *ptr2++='\t';    break;
                 case 'u':     /* transcode utf16 to utf8. */
+                    if (end_ptr-ptr<=4) {ep=str;pc_JSON_free(out);return 0;}    /* The string has less than 4 digits. */
                     uc=parse_hex4(ptr+1);ptr+=4;    /* get the unicode char. */
 
                     if ((uc>=0xDC00 && uc<=0xDFFF) || uc==0)    break;    /* check for invalid.    */
@@ -182,6 +183,7 @@ static const char *parse_string(pc_JSON *item,const char *str)
                     if (uc>=0xD800 && uc<=0xDBFF)    /* UTF16 surrogate pairs.    */
                     {
                         if (ptr[1]!='\\' || ptr[2]!='u')    break;    /* missing second-half of surrogate.    */
+                        if (end_ptr-ptr<=6) {ep=str;pc_JSON_free(out);return 0;}
                         uc2=parse_hex4(ptr+3);ptr+=6;
                         if (uc2<0xDC00 || uc2>0xDFFF)        break;    /* invalid second-half of surrogate.    */
                         uc=0x10000 + (((uc&0x3FF)<<10) | (uc2&0x3FF));
@@ -247,12 +249,15 @@ static char *print_string_ptr(const char *str)
 /* Invote print_string_ptr (which is useful) on an item. */
 static char *print_string(const pc_JSON *item)    {return print_string_ptr(item->valuestring);}
 
+/* How many arrays and objects can be inside each other: each one takes room on the stack. */
+#define PC_JSON_MAX_DEPTH 1000
+
 /* Predeclare these prototypes. */
-static const char *parse_value(pc_JSON *item,const char *value);
+static const char *parse_value(pc_JSON *item,const char *value,int depth);
 static char *print_value(const pc_JSON *item,int depth,int fmt);
-static const char *parse_array(pc_JSON *item,const char *value);
+static const char *parse_array(pc_JSON *item,const char *value,int depth);
 static char *print_array(const pc_JSON *item,int depth,int fmt);
-static const char *parse_object(pc_JSON *item,const char *value);
+static const char *parse_object(pc_JSON *item,const char *value,int depth);
 static char *print_object(const pc_JSON *item,int depth,int fmt);
 
 /* Utility to jump whitespace and cr/lf */
@@ -266,7 +271,7 @@ pc_JSON *pc_JSON_ParseWithOpts(const char *value,const char **return_parse_end,i
     ep=0;
     if (!c) return 0;       /* memory fail */
 
-    end=parse_value(c,skip(value));
+    end=parse_value(c,skip(value),0);
     if (!end)    {pc_JSON_Delete(c);return 0;}    /* parse failure. ep is set. */
 
     /* if we require null-terminated JSON without appended garbage, skip and then check for a null terminator */
@@ -282,7 +287,7 @@ char *pc_JSON_Print(const pc_JSON *item)                {return print_value(item
 char *pc_JSON_PrintUnformatted(const pc_JSON *item)    {return print_value(item,0,0);}
 
 /* Parser core - when encountering text, process appropriately. */
-static const char *parse_value(pc_JSON *item,const char *value)
+static const char *parse_value(pc_JSON *item,const char *value,int depth)
 {
     if (!value)                        return 0;    /* Fail on null. */
     if (!strncmp(value,"null",4))    { item->type=pc_JSON_NULL;  return value+4; }
@@ -290,8 +295,8 @@ static const char *parse_value(pc_JSON *item,const char *value)
     if (!strncmp(value,"true",4))    { item->type=pc_JSON_True; item->valueint=1;    return value+4; }
     if (*value=='\"')                { return parse_string(item,value); }
     if (*value=='-' || (*value>='0' && *value<='9'))    { return parse_number(item,value); }
-    if (*value=='[')                { return parse_array(item,value); }
-    if (*value=='{')                { return parse_object(item,value); }
+    if (*value=='[')                { return parse_array(item,value,depth+1); }
+    if (*value=='{')                { return parse_object(item,value,depth+1); }
 
     ep=value;return 0;    /* failure. */
 }
@@ -315,10 +320,10 @@ static char *print_value(const pc_JSON *item,int depth,int fmt)
 }
 
 /* Build an array from input text. */
-static const char *parse_array(pc_JSON *item,const char *value)
+static const char *parse_array(pc_JSON *item,const char *value,int depth)
 {
     pc_JSON *child;
-    if (*value!='[')    {ep=value;return 0;}    /* not an array! */
+    if (*value!='[' || depth>PC_JSON_MAX_DEPTH)    {ep=value;return 0;}    /* not an array, or too deep! */
 
     item->type=pc_JSON_Array;
     value=skip(value+1);
@@ -326,7 +331,7 @@ static const char *parse_array(pc_JSON *item,const char *value)
 
     item->child=child=pc_JSON_New_Item();
     if (!item->child) return 0;         /* memory fail */
-    value=skip(parse_value(child,skip(value)));    /* skip any spacing, get the value. */
+    value=skip(parse_value(child,skip(value),depth));    /* skip any spacing, get the value. */
     if (!value) return 0;
 
     while (*value==',')
@@ -334,7 +339,7 @@ static const char *parse_array(pc_JSON *item,const char *value)
         pc_JSON *new_item;
         if (!(new_item=pc_JSON_New_Item())) return 0;     /* memory fail */
         child->next=new_item;new_item->prev=child;child=new_item;
-        value=skip(parse_value(child,skip(value+1)));
+        value=skip(parse_value(child,skip(value+1),depth));
         if (!value) return 0;    /* memory fail */
     }
 
@@ -401,10 +406,10 @@ static char *print_array(const pc_JSON *item,int depth,int fmt)
 }
 
 /* Build an object from the text. */
-static const char *parse_object(pc_JSON *item,const char *value)
+static const char *parse_object(pc_JSON *item,const char *value,int depth)
 {
     pc_JSON *child;
-    if (*value!='{')    {ep=value;return 0;}    /* not an object! */
+    if (*value!='{' || depth>PC_JSON_MAX_DEPTH)    {ep=value;return 0;}    /* not an object, or too deep! */
 
     item->type=pc_JSON_Object;
     value=skip(value+1);
@@ -416,7 +421,7 @@ static const char *parse_object(pc_JSON *item,const char *value)
     if (!value) return 0;
     child->string=child->valuestring;child->valuestring=0;
     if (*value!=':') {ep=value;return 0;}    /* fail! */
-    value=skip(parse_value(child,skip(value+1)));    /* skip any spacing, get the value. */
+    value=skip(parse_value(child,skip(value+1),depth));    /* skip any spacing, get the value. */
     if (!value) return 0;
 
     while (*value==',')
@@ -428,7 +433,7 @@ static const char *parse_object(pc_JSON *item,const char *value)
         if (!value) return 0;
         child->string=child->valuestring;child->valuestring=0;
         if (*value!=':') {ep=value;return 0;}    /* fail! */
-        value=skip(parse_value(child,skip(value+1)));    /* skip any spacing, get the value. */
+        value=skip(parse_value(child,skip(value+1),depth));    /* skip any spacing, get the value. */
         if (!value) return 0;
     }
 
@@ -507,7 +512,7 @@ static char *print_object(const pc_JSON *item,int depth,int fmt)
 /* Get Array size/item / object item. */
 int    pc_JSON_GetArraySize(const pc_JSON *array)                            {pc_JSON *c=array->child;int i=0;while(c)i++,c=c->next;return i;}
 pc_JSON *pc_JSON_GetArrayItem(const pc_JSON *array,int item)                {pc_JSON *c=array->child;  while (c && item>0) item--,c=c->next; return c;}
-pc_JSON *pc_JSON_GetObjectItem(const pc_JSON *object,const char *string)    {pc_JSON *c=object->child; while (c && strcmp(c->string,string)) c=c->next; return c;}
+pc_JSON *pc_JSON_GetObjectItem(const pc_JSON *object,const char *string)    {pc_JSON *c=object->child; while (c && (!c->string || strcmp(c->string,string))) c=c->next; return c;}
 
 /* Utility for array list handling. */
 static void suffix_object(pc_JSON *prev,pc_JSON *item) {prev->next=item;item->prev=prev;}
@@ -523,14 +528,14 @@ void    pc_JSON_AddItemReferenceToObject(pc_JSON *object,const char *string,pc_J
 pc_JSON *pc_JSON_DetachItemFromArray(pc_JSON *array,int which)            {pc_JSON *c=array->child;while (c && which>0) c=c->next,which--;if (!c) return 0;
     if (c->prev) c->prev->next=c->next;if (c->next) c->next->prev=c->prev;if (c==array->child) array->child=c->next;c->prev=c->next=0;return c;}
 void   pc_JSON_DeleteItemFromArray(pc_JSON *array,int which)            {pc_JSON_Delete(pc_JSON_DetachItemFromArray(array,which));}
-pc_JSON *pc_JSON_DetachItemFromObject(pc_JSON *object,const char *string) {int i=0;pc_JSON *c=object->child;while (c && strcmp(c->string,string)) i++,c=c->next;if (c) return pc_JSON_DetachItemFromArray(object,i);return 0;}
+pc_JSON *pc_JSON_DetachItemFromObject(pc_JSON *object,const char *string) {int i=0;pc_JSON *c=object->child;while (c && (!c->string || strcmp(c->string,string))) i++,c=c->next;if (c) return pc_JSON_DetachItemFromArray(object,i);return 0;}
 void   pc_JSON_DeleteItemFromObject(pc_JSON *object,const char *string) {pc_JSON_Delete(pc_JSON_DetachItemFromObject(object,string));}
 
 /* Replace array/object items with new ones. */
 void   pc_JSON_ReplaceItemInArray(pc_JSON *array,int which,pc_JSON *newitem)        {pc_JSON *c=array->child;while (c && which>0) c=c->next,which--;if (!c) return;
     newitem->next=c->next;newitem->prev=c->prev;if (newitem->next) newitem->next->prev=newitem;
     if (c==array->child) array->child=newitem; else newitem->prev->next=newitem;c->next=c->prev=0;pc_JSON_Delete(c);}
-void   pc_JSON_ReplaceItemInObject(pc_JSON *object,const char *string,pc_JSON *newitem){int i=0;pc_JSON *c=object->child;while(c && strcmp(c->string,string))i++,c=c->next;if(c){newitem->string=pc_JSON_strdup(string);pc_JSON_ReplaceItemInArray(object,i,newitem);}}
+void   pc_JSON_ReplaceItemInObject(pc_JSON *object,const char *string,pc_JSON *newitem){int i=0;pc_JSON *c=object->child;while(c && (!c->string || strcmp(c->string,string)))i++,c=c->next;if(c){newitem->string=pc_JSON_strdup(string);pc_JSON_ReplaceItemInArray(object,i,newitem);}}
 
 /* Create basic types: */
 pc_JSON *pc_JSON_CreateNull(void)                    {pc_JSON *item=pc_JSON_New_Item();if(item)item->type=pc_JSON_NULL;return item;}

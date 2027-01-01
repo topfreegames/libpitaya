@@ -735,7 +735,12 @@ static int pc__notify_with_timeout(pc_client_t* client, const char* route, pc_bu
 
     pc_assert(client->trans && client->trans->send);
 
+    /* Requests and notifies share the sequence, but each has a queue and a mutex of its own. */
     pc_mutex_lock(&client->req_mutex);
+    unsigned int seq_num = client->seq_num++;
+    pc_mutex_unlock(&client->req_mutex);
+
+    pc_mutex_lock(&client->notify_mutex);
 
     notify = NULL;
     for (i = 0; i < PC_PRE_ALLOC_NOTIFY_SLOT_COUNT; ++i) {
@@ -767,14 +772,14 @@ static int pc__notify_with_timeout(pc_client_t* client, const char* route, pc_bu
     notify->base.route = pc_lib_strdup(route);
     notify->base.msg_buf = msg_buf;
 
-    notify->base.seq_num = client->seq_num++;
+    notify->base.seq_num = seq_num;
 
     notify->base.timeout = timeout;
     notify->base.ex_data = ex_data;
 
     notify->cb = cb;
 
-    pc_mutex_unlock(&client->req_mutex);
+    pc_mutex_unlock(&client->notify_mutex);
 
     pc_lib_log(PC_LOG_INFO, "pc_notify_with_timeout - add notify to queue, seq num: %u", notify->base.seq_num);
 
@@ -785,7 +790,7 @@ static int pc__notify_with_timeout(pc_client_t* client, const char* route, pc_bu
         pc_lib_log(PC_LOG_ERROR, "pc_notify_with_timeout - send to transport error,"
                 " seq num: %u, error: %s", notify->base.seq_num, pc_client_rc_str(ret));
 
-        pc_mutex_lock(&client->req_mutex);
+        pc_mutex_lock(&client->notify_mutex);
 
         pc_buf_free(&notify->base.msg_buf);
         pc_lib_free((char* )notify->base.route);
@@ -803,7 +808,7 @@ static int pc__notify_with_timeout(pc_client_t* client, const char* route, pc_bu
             pc_lib_free(notify);
         }
 
-        pc_mutex_unlock(&client->req_mutex);
+        pc_mutex_unlock(&client->notify_mutex);
     }
     return ret;
 }

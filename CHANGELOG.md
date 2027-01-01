@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning]
 (https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- `pc_error_t.not_sent`, and `PitayaError.NotSent` in Unity: true if the request or the notify never left the device. Then it is safe to send it again. If it is false, the server can have the message, also when no answer came. The error codes stay the same
+
+### Changed
+- The heartbeat timeout counts from the last byte of the server and not from its last complete message: a large answer on a slow connection no longer ends the connection
+- The connection timeout ends a search for the address of the server that takes too long. Before, the time of the search counted too, but the event came only after the search
+- `pc_client_cleanup` and a disconnect no longer wait for the search for the address of the server, which can take many seconds without a network
+- `pc_client_conn_quality` gives the round-trip time that the system measures for the connection, in milliseconds, from the end of the handshake. It is -1 without a connection, and on a system that does not tell the time
+
+### Fixed
+- Notifies that the app sent while the client was writing could break the memory of the app, because the two threads used different locks for one queue
+- With TLS, messages that the app sent while the client was writing could break the queue: then no message left the device until the next connection
+- A request never ended, also not after its timeout, if the connection ended while the client encoded it. Now it gets `PC_RC_INVALID_STATE`
+- With TLS, a server whose public key is not pinned got the handshake of Pitaya, with the data of the user in it, before the client closed the connection ([#112](https://github.com/topfreegames/libpitaya/issues/112))
+- A disconnect while the client was connecting gave a second event, "Connect Timeout", and with the reconnection on the client connected again by itself
+- Malformed messages from the server no longer end the app: a broken compressed body, a push with an unknown route code, and a push whose route is longer than the message
+- The client could read and write behind the end of the answer to the handshake, if the JSON in it had no end or had a `\u` with less than 4 digits. Now such an answer gives "Handshake Error"
+- An answer to the handshake with a list in the place of an object, or with very many lists inside each other, ended the app
+- A compressed body whose end is missing counted as complete. Now it is a malformed message
+- A kick in the place of the answer to the handshake wrote a failed assertion into the log
+- The client still used the data that came together with the end of a connection, for example two kicks
+- An app that disconnected at the moment when its connection became ready, or ended by itself, got that event too, and a failed assertion in the log. Now it gets only the event of the disconnect
+- An error of the server with an empty body wrote a failed assertion into the log
+
 ## 4.6.5 - 2025-12-02
 ### Fixed
 - Fixed `DllNotFoundException` on Unity Editor running on Mac OS due to missing `zlib` dependency

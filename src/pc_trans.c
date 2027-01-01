@@ -117,9 +117,15 @@ void pc__trans_fire_event(pc_client_t* client, int ev_type, const char* arg1, co
         }
     }
 
+    pc_mutex_lock(&client->state_mutex);
+    if (client->state == PC_ST_DISCONNECTING && ev_type != PC_EV_DISCONNECT && ev_type != PC_EV_USER_DEFINED_PUSH) {
+        /* The app ended the connection while this event came. It gets only PC_EV_DISCONNECT, which comes next. */
+        pc_mutex_unlock(&client->state_mutex);
+        pc_lib_log(PC_LOG_INFO, "pc__trans_fire_event - the app disconnects, drop event: %s", pc_client_ev_str(ev_type));
+        return;
+    }
     pc_lib_log(PC_LOG_INFO, "pc__trans_fire_event - fire event: %s, arg1: %s, arg2: %s",
             pc_client_ev_str(ev_type), arg1 ? arg1 : "", arg2 ? arg2 : "");
-    pc_mutex_lock(&client->state_mutex);
     switch(ev_type) {
         case PC_EV_CONNECTED:
             pc_assert(client->state == PC_ST_CONNECTING);
@@ -148,7 +154,9 @@ void pc__trans_fire_event(pc_client_t* client, int ev_type, const char* arg1, co
             break;
 
         case PC_EV_KICKED_BY_SERVER:
-            pc_assert(client->state == PC_ST_CONNECTED || client->state == PC_ST_DISCONNECTING);
+            /* A server can refuse a client with a kick before the connection is ready. */
+            pc_assert(client->state == PC_ST_CONNECTING || client->state == PC_ST_CONNECTED
+                    || client->state == PC_ST_DISCONNECTING);
             client->state = PC_ST_INITED;
             break;
 

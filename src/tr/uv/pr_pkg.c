@@ -32,9 +32,10 @@ void pc_pkg_parser_init(pc_pkg_parser_t *parser, pc_on_pkg_handler_t handler, vo
     parser->pkg_offset = 0;
     parser->pkg_size = 0;
     parser->state = PC_PKG_HEAD;
+    parser->was_reset = false;
 }
 
-void pc_pkg_parser_reset(pc_pkg_parser_t *parser)
+static void pc__start_next_pkg(pc_pkg_parser_t *parser)
 {
     pc_lib_free(parser->pkg_buf);
     parser->head_offset = 0;
@@ -44,12 +45,19 @@ void pc_pkg_parser_reset(pc_pkg_parser_t *parser)
     parser->state = PC_PKG_HEAD;
 }
 
+void pc_pkg_parser_reset(pc_pkg_parser_t *parser)
+{
+    pc__start_next_pkg(parser);
+    parser->was_reset = true;
+}
+
 void pc_pkg_parser_feed(pc_pkg_parser_t *parser, const char *data, size_t nread)
 {
     size_t offset = 0;
     pc_assert(parser->state == PC_PKG_HEAD || parser->state == PC_PKG_BODY);
 
-    while(offset < nread) {
+    parser->was_reset = false;
+    while(offset < nread && !parser->was_reset) {
         if(parser->state == PC_PKG_HEAD)
             offset = pc__parse_pkg_head(parser, data, offset, nread);
 
@@ -103,7 +111,7 @@ static size_t pc__parse_pkg_body(pc_pkg_parser_t *parser, const char *data, size
         /* a complete package parsed */
         parser->handler((pc_pkg_type)pc__pkg_type(parser->head_buf),
                 parser->pkg_buf, parser->pkg_size, parser->ex_data);
-        pc_pkg_parser_reset(parser);
+        pc__start_next_pkg(parser);
     }
 
     return offset + len;

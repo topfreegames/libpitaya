@@ -8,11 +8,18 @@ namespace Pitaya
         public readonly string Msg;
         public readonly IDictionary<string, string> Metadata;
 
-        public PitayaError(string code, string msg, IDictionary<string, string> metadata = null)
+        /// <summary>
+        /// True: it is certain that no part of the request left this client. It is safe to send it again.
+        /// False: it is not known. The server can have the request.
+        /// </summary>
+        public readonly bool NotSent;
+
+        public PitayaError(string code, string msg, IDictionary<string, string> metadata = null, bool notSent = false)
         {
             Code = code;
             Msg = msg;
             Metadata = metadata;
+            NotSent = notSent;
         }
     }
 
