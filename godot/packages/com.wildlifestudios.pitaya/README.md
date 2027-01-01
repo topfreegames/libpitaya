@@ -9,6 +9,8 @@ Rust. It is [libpitaya](https://github.com/topfreegames/libpitaya), the same lib
 | connect with TLS, or pin a key | [`docs/certificates.md`](docs/certificates.md) |
 | come from the client for Unity | [`docs/upgrade.md`](docs/upgrade.md) |
 | know what each function does | The help of the editor: press F1 and write `PitayaClient` |
+| read the source of the library, or the help as files | [`source/`](source/README.md). The game does not compile it |
+| know the rules for an agent that works on the game | [`AGENTS.md`](AGENTS.md) |
 | know what changed | [`CHANGELOG.md`](CHANGELOG.md) |
 
 It needs Godot 4.8. The library is for Android, iOS, Linux, macOS and Windows. On the web, the class is there, so the scripts load, and each connection fails: a page

@@ -26,7 +26,8 @@ This folder is a Godot project. `packages/com.wildlifestudios.pitaya/` is the pa
 
 1. Build the library for your computer and for the systems of the game: [`sources/extension/build.sh`](sources/extension/build.sh) tells what each one needs.
 2. Open this folder with Godot 4.8 to try the [example](example). It has a small server inside.
-3. Copy the folder `packages/com.wildlifestudios.pitaya/` into your project, at the same path.
+3. Run [`sources/copy_source.sh`](sources/copy_source.sh): it puts the source into the package, for the people and the agents of the game to read.
+4. Copy the folder `packages/com.wildlifestudios.pitaya/` into your project, at the same path.
 
 | To | Read |
 |---|---|

@@ -17,11 +17,12 @@
 | `sources/extension/no_library.cpp` | libpitaya for the web: no connection |
 | `sources/extension/doc_classes/` | The help of the editor |
 | `sources/extension/build.sh` | Builds all parts for one system. `CMakeLists.txt` is for libpitaya, and `SConstruct` for our code |
+| `sources/copy_source.sh` | Writes `source/` of the package: the source of its libraries, and the help as files, for the people and the agents of a game |
 | `example/` | An app with a client, and the small server of the tests, `server.gd` |
 | `tests/test_client.gd` | The tests of the client. They also run in a real app, on a computer and on a phone |
 | `run_tests.py` | All steps of the tests |
 
-The `bin/` of the package is not in Git: `build.sh` writes it.
+The `bin/` and the `source/` of the package are not in Git: the two scripts write them.
 
 ## What must stay true
 
@@ -33,5 +34,6 @@ The `bin/` of the package is not in Git: `build.sh` writes it.
 - **No name of OpenSSL, libuv or zlib is visible outside of the library**: an app can have a second copy of them. On iOS, where the library is static, `build.sh` checks
   that its only name is `pitaya_init`.
 - **No `for` over a `PackedStringArray`, and no `ptr()` of it**: with godot-cpp, both end the app on a processor of 32 bits. Use the index.
+- **No export has `docs/` or `source/` of the package** (the step `reading`): they have a `.gdignore`.
 - **The public names are the ones of the client for Unity**, in the form of Godot. `docs/upgrade.md` has each difference, with its reason.
 - **The help tells what is true in libpitaya**, also where it is a limit.

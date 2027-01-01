@@ -65,7 +65,7 @@ def import_project() -> None:
 
 
 def repository_files() -> dict[pathlib.Path, bytes]:
-    others = {".godot", ".run", "__pycache__", "bin", "build"}
+    others = {".godot", ".run", "__pycache__", "bin", "build", "source"}
     return {path: path.read_bytes() for path in ROOT.rglob("*") if path.is_file() and not others.intersection(path.relative_to(ROOT).parts)}
 
 
@@ -96,6 +96,27 @@ def all_of_libpitaya() -> None:
     left_out = {name for names in NOT_IN_THE_CLASS.values() for name in names}
     assert functions - used == left_out, (f"new in pitaya.h: {sorted(functions - used - left_out)}, "
                                           f"and in NOT_IN_THE_CLASS with no reason: {sorted(left_out - (functions - used))}")
+
+
+def reading() -> None:
+    """An agent of a game reads the source and the help in the package. No export has them, also not one that takes all files."""
+    code, output = run("sh", str(ROOT / "sources/copy_source.sh"))
+    assert code == 0, output
+    texts = {str(path.relative_to(PACKAGE)) for folder in ("docs", "source") for path in (PACKAGE / folder).rglob("*") if path.is_file()}
+    needed = {"source/README.md", "source/libpitaya/include/pitaya.h", "source/libpitaya/src/pc_pitaya.c", "source/extension/pitaya_client.cpp",
+              "source/extension/doc_classes/PitayaClient.xml", "docs/start.md"}
+    assert needed <= texts and not [path for path in texts if "/build/" in path], sorted(texts)
+    folder, archive = RUN / "reading", RUN / "reading.zip"
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(ROOT, folder, ignore=shutil.ignore_patterns(".run", "__pycache__", "sources"))
+    presets = folder / "export_presets.cfg"
+    presets.write_text(presets.read_text().replace('include_filter=""', 'include_filter="*"'))
+    archive.unlink(missing_ok=True)
+    godot("--export-pack", "macOS" if sys.platform == "darwin" else "Linux", str(archive), project=folder)
+    with zipfile.ZipFile(archive) as exported:
+        files = {name.removeprefix("packages/com.wildlifestudios.pitaya/") for name in exported.namelist()}
+    assert "package.json" in files and not files & texts, f"the export has the texts of the package, or not its other files: {sorted(files)}"
+    shutil.rmtree(folder)
 
 
 def copy_for_an_app(name: str, scene: str = "res://tests/test_client.tscn") -> pathlib.Path:
@@ -242,6 +263,7 @@ STEPS = {
     "example": example,
     "help": help_of_the_editor,
     "all_of_libpitaya": all_of_libpitaya,
+    "reading": reading,
 }
 APPS = {"computer": computer, "android": android, "ios": ios, "web": web}
 

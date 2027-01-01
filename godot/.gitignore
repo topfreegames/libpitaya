@@ -5,4 +5,6 @@ __pycache__/
 # sources/extension/build.sh builds these.
 /packages/com.wildlifestudios.pitaya/bin/
 /sources/extension/build/
+# sources/copy_source.sh writes this.
+/packages/com.wildlifestudios.pitaya/source/
 .sconsign*.dblite

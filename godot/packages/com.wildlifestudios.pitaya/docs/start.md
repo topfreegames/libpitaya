@@ -58,6 +58,14 @@ For Protocol Buffers, use the library of your game.
 
 Set `auto_poll` to `false`, and call `poll()`. Make the object, call it and let it go on this one thread. Its functions then run there too.
 
+## From C++ and Rust
+
+A GDExtension has no types for the classes of a different one, so use the class by its name: `ClassDB.instantiate("PitayaClient")` gives the object. Call its functions
+with `call()`, and read its properties with `get()`. An error comes as an object too. In godot-rust, this is `ClassDb::singleton().instantiate("PitayaClient")`.
+
+A static function has `ClassDB.class_call_static("PitayaClient", "set_log_level", 1)`, and a constant has
+`ClassDB.class_get_integer_constant("PitayaClient", "NETWORK_STATE_CONNECTED")`.
+
 ## The log
 
 ```gdscript
