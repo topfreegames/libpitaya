@@ -111,8 +111,10 @@ class Connection {
             pkt.sendHandshakeResponse(this.socket);
         } else if (user.answer) {
             this.socket.write(pkt.encode(pkt.PacketType.Handshake, Buffer.from(user.answer, 'hex')));
-        } else if (user.kick) {
-            this.socket.write(pkt.encode(pkt.PacketType.Kick));
+        } else if (user.depth) {
+            this.socket.write(pkt.encode(pkt.PacketType.Handshake, Buffer.alloc(user.depth, '[')));
+        } else if (user.kicks) {
+            this.socket.write(Buffer.concat(Array(user.kicks).fill(pkt.encode(pkt.PacketType.Kick))));
         }
     }
 

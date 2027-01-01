@@ -6,6 +6,7 @@
 #ifndef PR_PKG_H
 #define PR_PKG_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -71,6 +72,9 @@ typedef struct {
     void* ex_data;
 
     pc_pkg_parser_state state;
+
+    /* A package ended the connection: the data behind it is worth nothing. */
+    bool was_reset;
 } pc_pkg_parser_t;
 
 void pc_pkg_parser_init(pc_pkg_parser_t *parser, pc_on_pkg_handler_t handler, void* ex_data);
