@@ -44,7 +44,8 @@ For Protocol Buffers, use the library of your game.
 ## What you must know
 
 - **Send only after `NETWORK_STATE_CONNECTED`.** libpitaya refuses a message directly after `connect_to_host()`: it fails with `PC_RC_INVALID_STATE`, and the error comes in the
-  next frame.
+  next frame. The `timeout` of a message starts when you call `request()` or `notify()`, so a message that your game holds until the connection is ready needs a limit in your
+  game.
 - **Call `on_route()` before `connect_to_host()`.** A message of the server whose route has no action when it comes is lost, with no line in the log. This is the same in Unity.
 - **The times are not exact.** libpitaya looks each 2 seconds for a request whose time ended.
 - **After an error, look at `error.not_sent` before you send again.** If it is `true`, no part of the message left the device. If it is `false`, the server can have the
