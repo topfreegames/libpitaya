@@ -8,8 +8,10 @@
 #include <string.h>
 #include <time.h>
 
+#include <pc_assert.h>
 #include <pitaya.h>
 
+#include "flag.h"
 #include "test_common.h"
 
 /*
@@ -310,6 +312,109 @@ test_many_messages(const MunitParameter params[], void *data)
     return MUNIT_OK;
 }
 
+static void
+count_answer_cb(const pc_request_t *req, const pc_buf_t *resp)
+{
+    Unused(resp);
+    flag_set((flag_t*)pc_request_ex_data(req));
+}
+
+/* As a game: the next requests go out as soon as the last ones have their answers. Each one gets its answer. */
+static MunitResult
+test_many_requests(const MunitParameter params[], void *data)
+{
+    Unused(params); Unused(data);
+
+    for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
+        session_t session;
+        flag_t answers = flag_make();
+        open_session(&session, TRANSPORTS[i], 30);
+        connect_to(&session, LOCALHOST, NULL);
+        wait_for(&session, "PC_EV_CONNECTED -\n", 5000);
+        int log_level = pc_lib_get_default_log_level();
+        pc_lib_set_default_log_level(PC_LOG_DISABLE);
+        for (int sent = 0; sent < 20000;) {
+            for (int j = 0; j < 5; j++, sent++) {
+                assert_int(pc_string_request_with_timeout(session.client, "echo", "{}", &answers, 10, count_answer_cb, request_error_cb), ==, PC_RC_OK);
+            }
+            int64_t start = now_ms();
+            while (flag_get_num_called(&answers) < sent) {
+                if (now_ms() - start > 5000) {
+                    munit_errorf("%d of %d requests have an answer. The client told:\n%s", flag_get_num_called(&answers), sent, session.told);
+                }
+                sleep_ms(0);
+            }
+        }
+        pc_lib_set_default_log_level(log_level);
+        assert_string_equal(session.told, "PC_EV_CONNECTED -\n");
+        close_session(&session);
+        flag_cleanup(&answers);
+    }
+    return MUNIT_OK;
+}
+
+/* In hex, because they go to the server in the options of the handshake, which are JSON. */
+static const char *BROKEN_HANDSHAKES[] = {
+    "7b22", /* {" */
+    "7b225c", /* {"\ */
+    "7b225c7531223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d", /* {"\u1":"aaa..."}: less than 4 digits */
+    "7b225c75643830305c7531223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d", /* the same in the second half of a pair */
+    "789cab560200011a009e", /* {" with compression */
+    "789cab564ace4f4955b2323230d0512aae2c56b2aa56ca484d2c2a494a4d2c51b232acad0500", /* a good answer with compression, and its end is missing */
+};
+
+/* An answer to the handshake that nobody can read ends the connection, and the client reads nothing behind its end. */
+static MunitResult
+test_broken_handshake(const MunitParameter params[], void *data)
+{
+    Unused(params); Unused(data);
+
+    for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
+        for (size_t j = 0; j < ArrayCount(BROKEN_HANDSHAKES); j++) {
+            session_t session;
+            char opts[512];
+            snprintf(opts, sizeof(opts), "{\"answer\": \"%s\"}", BROKEN_HANDSHAKES[j]);
+            open_session(&session, TRANSPORTS[i], 30);
+            connect_to(&session, LOCALHOST, opts);
+            wait_for(&session, "PC_EV_CONNECT_FAILED Handshake Error\n", 5000);
+            assert_int(pc_client_state(session.client), ==, PC_ST_INITED);
+            close_session(&session);
+        }
+    }
+    return MUNIT_OK;
+}
+
+static int failed_assertions = 0;
+
+static void
+count_assertion(const char *expression, const char *file, int line)
+{
+    failed_assertions++;
+    munit_logf(MUNIT_LOG_ERROR, "%s:%d: %s", file, line, expression);
+}
+
+/* A server can refuse a client with a kick in the place of the answer to the handshake. */
+static MunitResult
+test_kick_in_handshake(const MunitParameter params[], void *data)
+{
+    Unused(params); Unused(data);
+
+    update_assert(count_assertion);
+    for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
+        session_t session;
+        open_session(&session, TRANSPORTS[i], 30);
+        connect_to(&session, LOCALHOST, "{\"kick\": true}");
+        wait_for(&session, "PC_EV_KICKED_BY_SERVER -\n", 5000);
+        sleep_ms(100);
+        assert_string_equal(session.told, "PC_EV_KICKED_BY_SERVER -\n");
+        assert_int(pc_client_state(session.client), ==, PC_ST_INITED);
+        close_session(&session);
+    }
+    update_assert(NULL);
+    assert_int(failed_assertions, ==, 0);
+    return MUNIT_OK;
+}
+
 /* A disconnect ends a connection that is not ready: no other event comes, and the client does not connect again by itself. */
 static MunitResult
 test_disconnect_while_connecting(const MunitParameter params[], void *data)
@@ -509,6 +614,9 @@ static MunitTest tests[] = {
     {"/not_sent", test_not_sent, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/quality", test_quality, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/many_messages", test_many_messages, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/many_requests", test_many_requests, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/broken_handshake", test_broken_handshake, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/kick_in_handshake", test_kick_in_handshake, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/disconnect_while_connecting", test_disconnect_while_connecting, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
 #ifndef _WIN32
     {"/disconnect_while_encoding", test_disconnect_while_encoding, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},

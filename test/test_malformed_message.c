@@ -93,6 +93,7 @@ test_malformed_message(const MunitParameter params[], void *data)
 
 static char *messages[] = {
     "response.broken_compression",
+    "response.cut_compression",
     "push.broken_compression",
     "push.unknown_route_code",
     "push.route_too_long",

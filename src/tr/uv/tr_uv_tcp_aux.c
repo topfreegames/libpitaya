@@ -1072,6 +1072,19 @@ void tcp__send_handshake(tr_uv_tcp_transport_t* tt)
 
 #define PC_HANDSHAKE_OK 200
 
+/* The reader of JSON stops at a zero, and the data of the server does not have one. */
+static pc_JSON* tcp__parse_json(const char* data, size_t len)
+{
+    pc_JSON* res;
+    char* text = (char*)pc_lib_malloc(len + 1);
+
+    memcpy(text, data, len);
+    text[len] = '\0';
+    res = pc_JSON_Parse(text);
+    pc_lib_free(text);
+    return res;
+}
+
 void tcp__on_handshake_resp(tr_uv_tcp_transport_t* tt, const char* data, size_t len)
 {
     int code = -1;
@@ -1088,18 +1101,18 @@ void tcp__on_handshake_resp(tr_uv_tcp_transport_t* tt, const char* data, size_t 
     if (is_compressed((unsigned char*)data, len)) {
         char* uncompressed_data = NULL;
         size_t uncompressed_len;
-        pr_decompress((unsigned char**)&uncompressed_data, &uncompressed_len, (unsigned char*) data, len);
+        int err = pr_decompress((unsigned char**)&uncompressed_data, &uncompressed_len, (unsigned char*) data, len);
 
-        if (uncompressed_data) {
+        if (!err) {
             pc_lib_log(PC_LOG_INFO, "data: %.*s", uncompressed_len, uncompressed_data);
-            res = pc_JSON_Parse(uncompressed_data);
-            pc_lib_free(uncompressed_data);
+            res = tcp__parse_json(uncompressed_data, uncompressed_len);
         } else {
             pc_lib_log(PC_LOG_ERROR, "tcp__on_handshake_resp - failed to uncompress handshake data");
         }
+        pc_lib_free(uncompressed_data);
     } else {
         pc_lib_log(PC_LOG_INFO, "data: %.*s", len, data);
-        res = pc_JSON_Parse(data);
+        res = tcp__parse_json(data, len);
     }
 
     pc_lib_log(PC_LOG_INFO, "tcp__on_handshake_resp - tcp get handshake resp");

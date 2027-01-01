@@ -152,21 +152,21 @@ static unsigned parse_hex4(const char *str)
 static const unsigned char firstByteMark[7] = { 0x00, 0x00, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC };
 static const char *parse_string(pc_JSON *item,const char *str)
 {
-    const char *ptr=str+1;char *ptr2;char *out;int len=0;unsigned uc,uc2;
+    const char *ptr=str+1,*end_ptr=str+1;char *ptr2;char *out;int len=0;unsigned uc,uc2;
     if (*str!='\"') {ep=str;return 0;}    /* not a string! */
 
-    while (*ptr!='\"' && *ptr && ++len) if (*ptr++ == '\\') ptr++;    /* Skip escaped quotes. */
+    while (*end_ptr!='\"' && *end_ptr && ++len) if (*end_ptr++ == '\\' && *end_ptr) end_ptr++;    /* Skip escaped quotes. */
 
     out=(char*)pc_JSON_malloc(len+1);    /* This is how long we need for the string, roughly. */
     if (!out) return 0;
 
-    ptr=str+1;ptr2=out;
-    while (*ptr!='\"' && *ptr)
+    ptr2=out;
+    while (ptr<end_ptr)
     {
         if (*ptr!='\\') *ptr2++=*ptr++;
         else
         {
-            ptr++;
+            if (++ptr==end_ptr) break;    /* The text ends after the backslash. */
             switch (*ptr)
             {
                 case 'b': *ptr2++='\b';    break;
@@ -175,6 +175,7 @@ static const char *parse_string(pc_JSON *item,const char *str)
                 case 'r': *ptr2++='\r';    break;
                 case 't': *ptr2++='\t';    break;
                 case 'u':     /* transcode utf16 to utf8. */
+                    if (end_ptr-ptr<=4) {ep=str;pc_JSON_free(out);return 0;}    /* The string has less than 4 digits. */
                     uc=parse_hex4(ptr+1);ptr+=4;    /* get the unicode char. */
 
                     if ((uc>=0xDC00 && uc<=0xDFFF) || uc==0)    break;    /* check for invalid.    */
@@ -182,6 +183,7 @@ static const char *parse_string(pc_JSON *item,const char *str)
                     if (uc>=0xD800 && uc<=0xDBFF)    /* UTF16 surrogate pairs.    */
                     {
                         if (ptr[1]!='\\' || ptr[2]!='u')    break;    /* missing second-half of surrogate.    */
+                        if (end_ptr-ptr<=6) {ep=str;pc_JSON_free(out);return 0;}
                         uc2=parse_hex4(ptr+3);ptr+=6;
                         if (uc2<0xDC00 || uc2>0xDFFF)        break;    /* invalid second-half of surrogate.    */
                         uc=0x10000 + (((uc&0x3FF)<<10) | (uc2&0x3FF));
