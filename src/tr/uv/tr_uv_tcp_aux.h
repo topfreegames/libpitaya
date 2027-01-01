@@ -12,6 +12,7 @@ void tcp__reset(tr_uv_tcp_transport_t* trans);
 void tcp__reconn(tr_uv_tcp_transport_t* trans);
 
 void tcp__conn_async_cb(uv_async_t* t);
+void tcp__lookup_async_cb(uv_async_t* t);
 void tcp__conn_timeout_cb(uv_timer_t* t);
 void tcp__conn_done_cb(uv_connect_t* conn, int status);
 void tcp__reconn_delay_timer_cb(uv_timer_t* t);
@@ -34,6 +35,7 @@ void tcp__send_handshake(tr_uv_tcp_transport_t* tt);
 void tcp__on_handshake_resp(tr_uv_tcp_transport_t* tt, const char* data, size_t len);
 void tcp__send_handshake_ack(tr_uv_tcp_transport_t* tt);
 
+void tcp__on_bytes_received(tr_uv_tcp_transport_t* tt, ssize_t nread);
 void tcp__on_tcp_read_cb(uv_stream_t* stream, ssize_t nread, const uv_buf_t* buf);
 void tcp__alloc_cb(uv_handle_t* handle, size_t suggested_size, uv_buf_t* buf);
 

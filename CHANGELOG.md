@@ -7,8 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 ### Added
 - The folder `godot/`: libpitaya for Godot 4.8, with the class `PitayaClient` and the names of the client for Unity
+- `pc_error_t.not_sent`, and `PitayaError.NotSent` in Unity: true if the request or the notify never left the device. Then it is safe to send it again. If it is false, the server can have the message, also when no answer came. The error codes stay the same
+
+### Changed
+- The heartbeat timeout counts from the last byte of the server and not from its last complete message: a large answer on a slow connection no longer ends the connection
+- The connection timeout includes the search for the address of the server
+- `pc_client_cleanup` and a disconnect no longer wait for the search for the address of the server, which can take many seconds without a network
+- `pc_client_conn_quality` gives the round-trip time that the system measures for the connection, in milliseconds, from the end of the handshake. It is -1 without a connection, and on a system that does not tell the time
 
 ### Fixed
+- Notifies that the app sent while the client was writing could break the memory of the app, because the two threads used different locks for one queue
+- With TLS, messages that the app sent while the client was writing could break the queue: then no message left the device until the next connection
+- A request never ended, also not after its timeout, if the connection ended while the client encoded it. Now it gets `PC_RC_INVALID_STATE`
+- With TLS, a server whose public key is not pinned got the handshake of Pitaya, with the data of the user in it, before the client closed the connection ([#112](https://github.com/topfreegames/libpitaya/issues/112))
+- A disconnect while the client was connecting gave a second event, "Connect Timeout", and with the reconnection on the client connected again by itself
 - Malformed messages from the server no longer end the app: a broken compressed body, a push with an unknown route code, and a push whose route is longer than the message
 
 ## 4.6.5 - 2025-12-02

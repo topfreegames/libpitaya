@@ -21,6 +21,7 @@ extern const MunitSuite stress_suite;
 extern const MunitSuite protobuf_suite;
 extern const MunitSuite push_suite;
 extern const MunitSuite malformed_message_suite;
+extern const MunitSuite connection_suite;
 static const int SUITES_END = __LINE__;
 
 const MunitSuite null_suite = {
@@ -54,6 +55,7 @@ make_suites()
     suites_array[i++] = protobuf_suite;
     suites_array[i++] = push_suite;
     suites_array[i++] = malformed_message_suite;
+    suites_array[i++] = connection_suite;
     // IMPORTANT: always has to end with a null suite
     suites_array[i++] = null_suite;
     return suites_array;

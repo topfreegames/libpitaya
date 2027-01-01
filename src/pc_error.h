@@ -26,20 +26,22 @@ pc__error_server(const pc_buf_t *payload)
 }
 
 static pc_error_t
-pc__error_timeout()
+pc__error_timeout(bool not_sent)
 {
     pc_error_t err = {0};
     err.code = PC_RC_TIMEOUT;
     err.payload.len = -1;
+    err.not_sent = not_sent;
     return err;
 }
 
 static pc_error_t
-pc__error_reset()
+pc__error_reset(bool not_sent)
 {
     pc_error_t err = {0};
     err.code = PC_RC_RESET;
     err.payload.len = -1;
+    err.not_sent = not_sent;
     return err;
 }
 
@@ -48,6 +50,7 @@ pc__error_dup(const pc_error_t *err)
 {
     pc_error_t new_err = {0};
     new_err.code = err->code;
+    new_err.not_sent = err->not_sent;
     if (err->payload.base) {
         new_err.payload = pc_buf_copy(&err->payload);
     }

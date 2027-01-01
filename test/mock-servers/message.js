@@ -148,7 +148,7 @@ function decode(buf) {
     let msg = createEmptyMessage();
     const flag = buf[0];
     let offset = 1;
-    msg.type = (flag >> 1) & Mask.MsgType;
+    msg.type = (flag >> 1) & Mask.MsgTypeMask;
 
     if (invalidType(msg.type)) {
         return [null, Errors.WrongMessageType];

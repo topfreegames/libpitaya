@@ -275,6 +275,11 @@ typedef struct {
     int code;
     pc_buf_t payload;
     int uv_code;
+    /*
+     * true: it is certain that no part of the message left this client. It is safe to send it again.
+     * false: it is not known. The server can have the message.
+     */
+    bool not_sent;
 } pc_error_t;
 
 /**
