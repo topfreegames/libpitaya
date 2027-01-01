@@ -52,17 +52,26 @@ sleep_ms(int ms)
 #endif
 }
 
-/* The milliseconds of a clock that never goes back. */
+/* The microseconds of a clock that never goes back. */
 static int64_t
-now_ms(void)
+now_us(void)
 {
 #ifdef _WIN32
-    return (int64_t)GetTickCount64();
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    return (int64_t)((double)now.QuadPart * 1000000.0 / (double)frequency.QuadPart);
 #else
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 #endif
+}
+
+static int64_t
+now_ms(void)
+{
+    return now_us() / 1000;
 }
 
 /* Returns how many milliseconds it took until a callback told `line`. */
@@ -353,6 +362,82 @@ test_many_requests(const MunitParameter params[], void *data)
     return MUNIT_OK;
 }
 
+static int failed_assertions = 0;
+
+static void
+count_assertion(const char *expression, const char *file, int line)
+{
+    failed_assertions++;
+    munit_logf(MUNIT_LOG_ERROR, "%s:%d: %s", file, line, expression);
+}
+
+/* A server can send an error with no body. */
+static MunitResult
+test_empty_error(const MunitParameter params[], void *data)
+{
+    Unused(params); Unused(data);
+
+    update_assert(count_assertion);
+    for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
+        session_t session;
+        open_session(&session, TRANSPORTS[i], 30);
+        connect_to(&session, LOCALHOST, NULL);
+        wait_for(&session, "PC_EV_CONNECTED -\n", 5000);
+        request(&session, "empty.error", 10);
+        wait_for(&session, "error empty.error PC_RC_SERVER_ERROR\n", 5000);
+        close_session(&session);
+    }
+    update_assert(NULL);
+    assert_int(failed_assertions, ==, 0);
+    return MUNIT_OK;
+}
+
+/* Connects, waits `delay_us` at most for the end of the handshake, and disconnects. Returns the time that it waited. */
+static int
+connect_and_leave(session_t *session, int delay_us)
+{
+    session->told[0] = '\0'; /* The client has no connection, thus no callback comes now. */
+    int64_t start = now_us();
+    connect_to(session, LOCALHOST, NULL);
+    /* No sleep: the moment of the disconnect must be exact. */
+    while (now_us() - start < delay_us && !was_told(session, "PC_EV_CONNECTED")) {}
+    int waited = (int)(now_us() - start);
+
+    assert_int(pc_client_disconnect(session->client), ==, PC_RC_OK);
+    wait_for(session, "PC_EV_DISCONNECT -\n", 5000);
+    return waited;
+}
+
+/* The app disconnects at each moment of the connection. The disconnect is always the last event, and the only end. */
+static MunitResult
+test_disconnect_at_each_moment(const MunitParameter params[], void *data)
+{
+    Unused(params); Unused(data);
+    const int moments = 300;
+
+    update_assert(count_assertion);
+    for (size_t i = 0; i < ArrayCount(TRANSPORTS); i++) {
+        session_t session;
+        open_session(&session, TRANSPORTS[i], 30);
+
+        int longest = 0;
+        for (int j = 0; j < 10; j++) {
+            int waited = connect_and_leave(&session, 5000000);
+            longest = waited > longest ? waited : longest;
+        }
+        for (int j = 0; j < moments; j++) {
+            connect_and_leave(&session, (int)((int64_t)longest * j / moments));
+            if (strcmp(session.told, "PC_EV_DISCONNECT -\n")) {
+                assert_string_equal(session.told, "PC_EV_CONNECTED -\nPC_EV_DISCONNECT -\n");
+            }
+        }
+        close_session(&session);
+    }
+    update_assert(NULL);
+    assert_int(failed_assertions, ==, 0);
+    return MUNIT_OK;
+}
+
 /* In hex, because they go to the server in the options of the handshake, which are JSON. */
 static const char *BROKEN_HANDSHAKES[] = {
     "5b315d", /* [1] */
@@ -391,15 +476,6 @@ test_broken_handshake(const MunitParameter params[], void *data)
         expect_handshake_error(TRANSPORTS[i], "{\"depth\": 1000000}");
     }
     return MUNIT_OK;
-}
-
-static int failed_assertions = 0;
-
-static void
-count_assertion(const char *expression, const char *file, int line)
-{
-    failed_assertions++;
-    munit_logf(MUNIT_LOG_ERROR, "%s:%d: %s", file, line, expression);
 }
 
 /* A server can refuse a client with a kick in the place of the answer to the handshake. What comes behind the kick is nothing for the client. */
@@ -626,6 +702,8 @@ static MunitTest tests[] = {
     {"/many_requests", test_many_requests, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/broken_handshake", test_broken_handshake, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/kick_in_handshake", test_kick_in_handshake, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/empty_error", test_empty_error, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
+    {"/disconnect_at_each_moment", test_disconnect_at_each_moment, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
     {"/disconnect_while_connecting", test_disconnect_while_connecting, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},
 #ifndef _WIN32
     {"/disconnect_while_encoding", test_disconnect_while_encoding, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL},

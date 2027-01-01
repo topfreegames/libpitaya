@@ -18,7 +18,7 @@ pc__error_uv(int uv_code)
 static pc_error_t
 pc__error_server(const pc_buf_t *payload)
 {
-    pc_assert(payload->base && payload->len > 0);
+    pc_assert(payload->base); /* An error can have an empty body. */
     pc_error_t err = {0};
     err.code = PC_RC_SERVER_ERROR;
     err.payload = pc_buf_copy(payload);

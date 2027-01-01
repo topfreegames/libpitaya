@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A compressed body whose end is missing counted as complete. Now it is a malformed message
 - A kick in the place of the answer to the handshake wrote a failed assertion into the log
 - The client still used the data that came together with the end of a connection, for example two kicks
+- An app that disconnected at the moment when its connection became ready, or ended by itself, got that event too, and a failed assertion in the log. Now it gets only the event of the disconnect
+- An error of the server with an empty body wrote a failed assertion into the log
 
 ## 4.6.5 - 2025-12-02
 ### Fixed

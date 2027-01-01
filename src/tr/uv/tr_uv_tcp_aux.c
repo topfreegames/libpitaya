@@ -169,7 +169,10 @@ void tcp__reconn(tr_uv_tcp_transport_t* tt)
         pc_trans_fire_event(tt->client, PC_EV_RECONNECT_STARTED, "Started the reconnection", NULL);
     } else {
         pc_mutex_lock(&tt->client->state_mutex);
-        tt->client->state = PC_ST_CONNECTING;
+        /* If the app disconnects at this moment, its event comes next. */
+        if (tt->client->state != PC_ST_DISCONNECTING) {
+            tt->client->state = PC_ST_CONNECTING;
+        }
         pc_mutex_unlock(&tt->client->state_mutex);
     }
 
